@@ -46,14 +46,14 @@ function toast(msg, ms = 3500) { document.querySelectorAll(".toast").forEach(x =
 /* ---------- gegevens ---------- */
 async function loadAll() {
   // per 1000 rijen ophalen, altijd in een vaste volgorde (anders vallen er bij grote meetstaten posten weg)
-  const ORDE = { fasen: ["nr"], aan_planning: ["project_id", "fase_nr"], aan_prijsaanvraag_posten: ["aanvraag_id", "post_id"] };
+  const ORDE = { fasen: ["nr"], aan_planning: ["project_id", "fase_nr"], aan_prijsaanvraag_posten: ["aanvraag_id", "post_id"], aan_klantinfo: ["project_id"] };
   const q = async (v, sel = "*", opt = false) => { const PAGE = 1000; let all = [];
     for (let from = 0; ; from += PAGE) {
       let r = sb.from(v).select(sel); (ORDE[v] || ["id"]).forEach(c => { r = r.order(c, { ascending: true }); }); r = await r.range(from, from + PAGE - 1);
       if (r.error) { if (opt) return []; throw new Error(v + ": " + r.error.message); }
       all = all.concat(r.data || []); if (!r.data || r.data.length < PAGE) return all;
     } };
-  const [me, projecten, vs, plannen, verslagen, documenten, planning, planTaken, taken, aanvragen, aanvraagPosten, vragen, team, ik, meetstaat, prijzenMs, fasen, loten, inst, pvProj, afspraken, facturen, taakPunten, meerwerk, nsPunten, nsTijdlijn] = await Promise.all([
+  const [me, projecten, vs, plannen, verslagen, documenten, planning, planTaken, taken, aanvragen, aanvraagPosten, vragen, team, ik, meetstaat, prijzenMs, fasen, loten, inst, pvProj, afspraken, facturen, taakPunten, meerwerk, nsPunten, nsTijdlijn, klantinfo] = await Promise.all([
     sb.from("profiles").select("id,name,email,role").eq("id", S.session.user.id).maybeSingle().then(r => r.data),
     q("aan_project"), q("aan_vaststellingen"), q("aan_werfplannen"), q("aan_werfverslagen"), q("aan_documenten"), q("aan_planning"), q("aan_planning_taken"),
     q("aan_taken"), q("aan_prijsaanvragen"), q("aan_prijsaanvraag_posten"), q("aan_vragen"), q("klant_team", "*", true), q("klant_ik", "*", true), q("aan_meetstaat", "*", true), q("aan_meetstaat_prijzen", "*", true),
@@ -65,13 +65,14 @@ async function loadAll() {
     q("klant_taak_punten", "*", true),   // 1.63: checklist van een to-dotaak (script 059)
     q("aan_meerwerk", "*", true),        // 1.76: goedgekeurd meer-/minderwerk (script 068), zonder prijzen
     q("aan_naservice_punten", "*", true), q("aan_naservice_tijdlijn", "*", true),   // 1.77: naservice (script 069)
+    q("aan_klantinfo", "*", true),   // 1.80: tabblad Info — werfadres en klantgegevens (script 071)
   ]);
   pvProj.filter(x => !projecten.some(p => p.id === x.id)).forEach(x => projecten.push({ id: x.id, nummer: x.nummer, gemeente: x.gemeente, klant: "", naam: "", kandidaat: true, mijn_loten: [] }));
   S.me = me; S.voorbeeldFout = false;
   if (VB.rol) { const vb = await VB.laad(sb); if (vb && me && me.role === "beheer") { S.me = { ...me, role: "aannemer", name: vb.naam }; VB.balk(); } else S.voorbeeldFout = true; }
   S.data = { projecten: projecten.sort((a, b) => (b.nummer || "").localeCompare(a.nummer || "")), vs: vs.sort((a, b) => (b.nr || 0) - (a.nr || 0)), plannen: plannen.sort((a, b) => (a.volgorde || 0) - (b.volgorde || 0)),
     taakPunten, verslagen: verslagen.sort((a, b) => (b.nr || 0) - (a.nr || 0)), documenten, planning, planTaken, taken, aanvragen: aanvragen.sort((a, b) => (b.created_at || "").localeCompare(a.created_at || "")), aanvraagPosten, vragen: vragen.sort((a, b) => (b.created_at || "").localeCompare(a.created_at || "")),
-    nsPunten, nsTijdlijn, afspraken, facturen, meerwerk: (meerwerk || []).sort((a, b) => (b.beslist_op || "").localeCompare(a.beslist_op || "")), team, ik, meetstaat, prijzenMs, fasen: fasen.filter(f => f.actief !== false).sort((a, b) => a.nr - b.nr), loten: Object.fromEntries(loten.map(l => [l.nr, l])), inst };
+    nsPunten, nsTijdlijn, klantinfo: klantinfo || [], afspraken, facturen, meerwerk: (meerwerk || []).sort((a, b) => (b.beslist_op || "").localeCompare(a.beslist_op || "")), team, ik, meetstaat, prijzenMs, fasen: fasen.filter(f => f.actief !== false).sort((a, b) => a.nr - b.nr), loten: Object.fromEntries(loten.map(l => [l.nr, l])), inst };
   // 1.46: met meer dan één project start het portaal op de projectenlijst (S.project = null); met één project meteen dat project
   if (S.project && !projecten.some(p => p.id === S.project)) { S.project = null; S.detail = null; S.aanvraag = null; }
   if (!S.project && projecten.length === 1) S.project = projecten[0].id;
@@ -111,6 +112,11 @@ async function upload(pid, vid, f) {
   return { path, url: sb.storage.from("werf").getPublicUrl(path).data.publicUrl, w: f.w, h: f.h, op: new Date().toISOString(), door: "aannemer" };
 }
 
+/* 1.80: tabblad Info — werfadres (Google Maps), klant en contactpersonen (bellen, mailen), aanspreekpunt bij BROS */
+function vInfo(p) {
+  const k = D().klantinfo.find(x => x.project_id === p.id); if (!k || typeof INFO !== "object") return vOverzicht(p);
+  return `<h1 style="margin-bottom:12px">Info</h1>${INFO.kaart({ ...k, contacten: k.contacten || [] })}`;
+}
 /* ---------- weergave ---------- */
 function render() {
   if (!S.session) return renderLogin();
@@ -125,12 +131,12 @@ function render() {
   const nOpen = vs.filter(v => v.status === "open" && !v.te_beoordelen && v.aan_mij !== false).length, nPa = D().aanvragen.filter(a => a.project_id === p.id && a.status === "open").length, nTk = D().taken.filter(t => t.project_id === p.id && !t.vaststelling_id && t.status !== "done").length;
   const badge = (n) => n ? ` <span class="badge">${n}</span>` : "";
   if (p.kandidaat) S.tab = "prijzen";
-  const tabs = p.kandidaat ? [["prijzen", "Prijsaanvragen" + badge(nPa)]] : [["overzicht", "Overzicht"], ["werf", "Werfpunten" + badge(nOpen)], ...(typeof nsAanTab === "function" ? nsAanTab(p, badge) : []), ["prijzen", "Prijsaanvragen" + badge(nPa)], ...(msOf(p.id).length || mpOf(p.id).length ? [["meetstaat", "Meetstaat" + badge(mpOf(p.id).filter(m => m.status === "gedeeld").length)]] : []), ["facturen", "Facturen" + badge(nAf)], ["plannen", "Plannen"], ["documenten", "Documenten"], ["planning", "Planning"], ["vragen", "Vragen" + badge(nTk)], ["team", "Wie is wie"]];
+  const tabs = p.kandidaat ? [["prijzen", "Prijsaanvragen" + badge(nPa)]] : [["overzicht", "Overzicht"], ...(typeof INFO === "object" && D().klantinfo.some(x => x.project_id === p.id) ? [["info", "Info"]] : []), ["werf", "Werfpunten" + badge(nOpen)], ...(typeof nsAanTab === "function" ? nsAanTab(p, badge) : []), ["prijzen", "Prijsaanvragen" + badge(nPa)], ...(msOf(p.id).length || mpOf(p.id).length ? [["meetstaat", "Meetstaat" + badge(mpOf(p.id).filter(m => m.status === "gedeeld").length)]] : []), ["facturen", "Facturen" + badge(nAf)], ["plannen", "Plannen"], ["documenten", "Documenten"], ["planning", "Planning"], ["vragen", "Vragen" + badge(nTk)], ["team", "Wie is wie"]];
   $("#app").innerHTML = `<header class="top"><div class="top-in"><div class="brand"><span class="mark">BROS</span><span class="name">Aannemersportaal</span></div>
       <div class="who"><span>${esc(S.me?.name || "")}</span><button class="btn ghost sm" data-act="vernieuw" title="Vernieuwen">↻<span class="hide-sm"> Vernieuwen</span></button><button class="btn sm ${S.hulp ? "primary" : ""}" data-act="hulp">Hulp</button><button class="btn ghost sm" data-act="logout">Uitloggen</button></div></div>
     ${D().projecten.length > 1 ? `<div class="projbar"><button class="terug" data-act="home">‹ Alle projecten <span class="muted">(${D().projecten.length})</span></button><span class="pt">${esc(p.nummer || "")}${p.nummer ? " · " : ""}${projTitel(p)}</span></div>` : ""}
     <nav class="tabs">${tabs.map(([k, l]) => `<button class="${S.tab === k && !S.hulp ? "on" : ""}" data-tab="${k}">${l}</button>`).join("")}</nav></header>
-    <main>${S.hulp ? vHulp() : (({ overzicht: vOverzicht, werf: vWerf, prijzen: vPrijzen, meetstaat: vMeetstaat, facturen: vFacturen, plannen: vPlannen, documenten: vDocumenten, naservice: (typeof vNaserviceAan === "function" ? vNaserviceAan : vOverzicht), planning: vPlanning, vragen: vVragen, team: vTeam })[S.tab] || vOverzicht)(p)}</main>`;
+    <main>${S.hulp ? vHulp() : (({ overzicht: vOverzicht, werf: vWerf, prijzen: vPrijzen, meetstaat: vMeetstaat, facturen: vFacturen, plannen: vPlannen, documenten: vDocumenten, naservice: (typeof vNaserviceAan === "function" ? vNaserviceAan : vOverzicht), info: vInfo, planning: vPlanning, vragen: vVragen, team: vTeam })[S.tab] || vOverzicht)(p)}</main>`;
   window.scrollTo({ top: 0 });
   navBewaar();
 }

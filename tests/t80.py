@@ -1,0 +1,160 @@
+"""1.80 — Arbeiders (script 071): werkportaal (taken met werfadres en klantgegevens, uren indienen, kastickets met foto,
+werfpunten en naservice), goedkeuren in het Planbord (uren → Uren, kasticket → mail naar de boekhouding, terugbetaling),
+tabblad Info (Google Maps, bellen, mailen) in het Planbord en het aannemersportaal. Enkel verzonnen testgegevens."""
+import os, sys, re, json; sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "lib")); from h import *
+herstel("basis")
+R = {}
+def ok(k, c, x=""): R[k] = "OK" if c else "FOUT " + str(x)[:600]
+W = "77777777-7777-7777-7777-777777777777"; P2 = "aaaaaaaa-0000-0000-0000-000000000002"
+T1 = "abababab-8000-0000-0000-000000000001"; T2 = "abababab-8000-0000-0000-000000000002"; V1 = "acacacac-8000-0000-0000-000000000001"; N1 = "adadadad-8000-0000-0000-000000000001"
+CA = "cccccccc-8000-0000-0000-00000000000a"
+pg("insert into auth.users (id, email, raw_user_meta_data) values (%s,'arbeider@test.local','{\"name\":\"Sigma Sam\"}')", (W,), f=None)
+pg("insert into profiles (id, email, name, role, active) values (%s,'arbeider@test.local','Sigma Sam','arbeider',true) on conflict (id) do update set role='arbeider', active=true", (W,), f=None)
+pg("update projecten set gsm1='0470 12 34 56', email1='klant@x.be', contact='Delta Daan' where id=%s", (P,), f=None)
+pg("update contacten set gsm='+32 470 12 34 56' where id=%s", (CK,), f=None)
+pg("insert into projecten (id, klant, naam, nummer, adres, postcode, gemeente, status) values (%s,'Omega Olga','Keuken','260098','Proefweg 3','2000','Antwerpen','lopend')", (P2,), f=None)
+pg("insert into contacten (id, soort, naam, email, user_id) values (%s,'aannemer','Omega Olaf','aan@x.be',%s)", (CA, A), f=None)
+pg("insert into project_contacten (project_id, contact_id, rol) values (%s,%s,'aannemer')", (P, CA), f=None)
+pg("insert into taken (id, project_id, titel, assignee, start, eind, uren_gepland, status) values (%s,%s,'Kast plaatsen',%s,current_date - 1,current_date,8,'todo')", (T1, P, W), f=None)
+pg("insert into taken (id, project_id, titel, assignee, start, eind, uren_gepland, status) values (%s,%s,'Offerte nakijken',%s,current_date,current_date,2,'todo')", (T2, P2, M), f=None)
+pg("insert into vaststellingen (id, project_id, titel, omschrijving, assignee, status) values (%s,%s,'Plint los','Plint in de gang',%s,'open')", (V1, P, W), f=None)
+pg("insert into storage.buckets (id, name, public) values ('werf','werf',true) on conflict do nothing", f=None)
+ok("script 071: schemaversie 71", pg("select (value->>'versie_schema')::int from instellingen where key='app'")[0] >= 71)
+# --- databank: wat een arbeider ziet en mag ---
+ok("is_arbeider", als(W, "select is_arbeider()")[0] is True and als(M, "select is_arbeider()")[0] is False)
+ok("arbeider ziet enkel zijn project (via zijn taak)", als(W, "select count(*) from arb_projecten")[0] == 1 and als(W, "select klant from arb_projecten")[0] == "Delta Daan")
+ok("arbeider ziet enkel zijn taken (de zijne + die van zijn werfpunt)", als(W, "select count(*) from arb_taken")[0] == 2 and als(W, "select count(*) from arb_taken where id=%s", (T2,))[0] == 0, als(W, "select titel from arb_taken", f="all"))
+ok("arbeider ziet geen meetstaat, vorderingen, documenten of uren van anderen", all(als(W, f"select count(*) from {t}")[0] == 0 for t in ["meetstaat_posten", "vorderingen", "documenten", "uren", "taken", "projecten"]))
+ok("arbeider ziet de klantgegevens van zijn project", als(W, "select count(*) from arb_contacten where naam='Daan Klant'")[0] == 1)
+ok("uren: enkel voor een eigen taak", "niet aan jou" in (fout(W, "select werk_uren_indienen(%s, current_date, 2)", (T2,)) or ""))
+ok("uren: niet in de toekomst", fout(W, "select werk_uren_indienen(%s, current_date + 1, 2)", (T1,)) is not None)
+ok("uren: geen 25 uur", fout(W, "select werk_uren_indienen(%s, current_date, 25)", (T1,)) is not None)
+ok("uren: aannemer kan niet indienen", fout(A, "select werk_uren_indienen(%s, current_date, 2)", (T1,)) is not None)
+ok("uren: arbeider kan niet zelf goedkeuren", fout(W, "select werk_uren_beoordeel(gen_random_uuid(), true)") is not None)
+ok("uren: enkel een beheerder keurt goed (geen medewerker)", "beheerder" in (fout(M, "select werk_uren_beoordeel(gen_random_uuid(), true)") or ""))
+_t = als(W, "select (werk_uren_indienen(%s, current_date, 3)).id::text", (T1,))[0]; als(B, "select werk_uren_beoordeel(%s, false, 'Te veel uren')", (_t,), f=None)
+als(W, "select werk_uren_indienen(%s, current_date, 2, '', null, null, null, false, %s)", (T1, _t), f=None)
+ok("uren: opnieuw ingediend → reden van het terugsturen weg", pg("select status, reden, beoordeeld_op from werk_uren where id=%s", (_t,)) == ("ingediend", "", None), pg("select status, reden from werk_uren where id=%s", (_t,)))
+pg("delete from werk_uren", f=None)
+ok("kasticket: foto enkel uit de eigen map", fout(W, "select kasticket_indienen(current_date, 10, 'prive', %s::jsonb)", (json.dumps([{"path": M + "/x.jpg"}]),)) is not None)
+ok("kasticket: betaald moet privé of kaart zijn", fout(W, "select kasticket_indienen(current_date, 10, 'cash', %s::jsonb)", (json.dumps([{"path": W + "/x.jpg"}]),)) is not None)
+ok("opslag: arbeider kan niet in de map van iemand anders", fout(W, "insert into storage.objects (bucket_id, name) values ('kastickets', %s)", (M + "/a.jpg",)) is not None and fout(W, "insert into storage.objects (bucket_id, name) values ('kastickets', %s)", (W + "/a.jpg",)) is None)
+ok("opslag: werffoto enkel onder <eigen project>/arbeider/", fout(W, "insert into storage.objects (bucket_id, name) values ('werf', %s)", (P2 + "/arbeider/a.jpg",)) is not None and fout(W, "insert into storage.objects (bucket_id, name) values ('werf', %s)", (P + "/arbeider/a.jpg",)) is None)
+ok("opslag: aannemer kan geen kastickets lezen", als(A, "select count(*) from storage.objects where bucket_id='kastickets'")[0] == 0 and als(B, "select count(*) from storage.objects where bucket_id='kastickets'")[0] == 1)
+pg("delete from storage.objects", f=None)
+start_postgrest(); poort(); zetapp()
+def pwacht(pagina, fn, t=10.0):
+    for _ in range(int(t / 0.25)):
+        try:
+            if fn(): return True
+        except Exception: pass
+        pagina.wait_for_timeout(250)
+    return fn()
+from playwright.sync_api import sync_playwright
+with sync_playwright() as pw:
+    b = pw.chromium.launch()
+    w, werrs = nieuwe_pagina(b, 390, 844); login(w, "arbeider@test.local", "/app/arbeider/")
+    mt = w.locator("main").inner_text()
+    ok("werkportaal: taak met timing en geplande uren", "Kast plaatsen" in mt and "8 u gepland" in mt, mt[:400])
+    ok("werkportaal: geen meetstaat, prijzen of facturatie", not re.search(r"Meetstaat|Facturatie|Vordering|€", w.locator("body").inner_text()), w.locator("body").inner_text()[:300])
+    href = w.locator(".ap-taak a[href*='google.com/maps']").first.get_attribute("href") or ""
+    ok("werkportaal: werfadres opent Google Maps", "Teststraat" in href.replace("%20", " ") and "2018" in href, href)
+    w.locator('[data-act="proj"]').first.click(); w.wait_for_timeout(300)
+    tels = [x.get_attribute("href") for x in w.locator(".if-grid a[href^='tel:']").all()]; mails = [x.get_attribute("href") for x in w.locator(".if-grid a[href^='mailto:']").all()]
+    ok("werkportaal: klant met bellen (tel:) en mailen (mailto:)", "tel:+32470123456" in tels and "mailto:klant@x.be" in mails and w.locator(".if-hoofd[href*='maps']").count() == 1, (tels, mails))
+    ok("werkportaal: werfpunt voor hem staat bij het project", "Plint los" in w.locator("main").inner_text())
+    # in de test is de opslag http://127.0.0.1 — de databank aanvaardt enkel https-links van de werf-opslag
+    w.evaluate("() => { const pr = Object.getPrototypeOf(sb.storage.from('werf')); const g = pr.getPublicUrl; pr.getPublicUrl = function (pad, o) { const r = g.call(this, pad, o); r.data.publicUrl = r.data.publicUrl.replace(/^http:\\/\\/127\\.0\\.0\\.1:55400/, 'https://x.supabase.co'); return r; }; }")
+    w.set_input_files(f'form[data-wp="{V1}"] input[name="foto"]', WORK + "/img/render1.jpg"); w.fill(f'form[data-wp="{V1}"] input[name="opmerking"]', "Plint opnieuw gelijmd")
+    w.locator(f'form[data-wp="{V1}"] button[type="submit"]').click()
+    ok("werfpunt opgelost gemeld met foto (map <project>/arbeider/)", pwacht(w, lambda: pg("select status from vaststellingen where id=%s", (V1,))[0] == "opgelost")
+       and pg("select count(*) from storage.objects where bucket_id='werf' and name like %s", (P + "/arbeider/%",))[0] == 1, (pg("select status, opgelost_fotos from vaststellingen where id=%s", (V1,)), w.locator(f'form[data-wp="{V1}"] .msg').inner_text() if w.locator(f'form[data-wp="{V1}"] .msg').count() else "geen formulier", werrs[-3:]))
+    w.locator('nav.tabs [data-tab="taken"]').click(); w.wait_for_timeout(200)
+    w.locator(f'[data-act="uren-voor"][data-id="{T1}"]').first.click(); w.wait_for_timeout(200)
+    ok("uren: voorstel = geplande uren", w.locator('form[data-uren] input[name="uren"]').input_value() == "8", w.locator('form[data-uren] input[name="uren"]').input_value())
+    w.fill('form[data-uren] input[name="uren"]', "7,5"); w.fill('form[data-uren] input[name="opmerking"]', "Een half uur minder"); w.check('form[data-uren] input[name="klaar"]')
+    w.locator('form[data-uren] button[type="submit"]').click()
+    wu = None
+    pwacht(w, lambda: pg("select count(*) from werk_uren")[0] == 1)
+    wu = pg("select id::text, uren::float, taak_klaar, status, gepland::float, datum = current_date from werk_uren where user_id=%s", (W,))
+    ok("uren ingediend (7,5 u, taak klaar, wacht op BROS)", wu and wu[1:] == (7.5, True, "ingediend", 8.0, True), wu)
+    w.locator('nav.tabs [data-tab="uren"]').click(); w.wait_for_timeout(300)
+    ok("uren-tab: status Wacht op BROS", "Wacht op BROS" in w.locator("main").inner_text())
+    w.locator('nav.tabs [data-tab="tickets"]').click(); w.wait_for_timeout(200)
+    w.locator('[data-act="ticket-nieuw"]').click(); w.wait_for_timeout(200)
+    w.set_input_files('#ticketForm input[name="foto"]', WORK + "/img/render1.jpg")
+    w.fill('#ticketForm input[name="bedrag"]', "23,45"); w.fill('#ticketForm input[name="winkel"]', "Bouwmarkt Test"); w.select_option('#ticketForm select[name="project"]', P)
+    w.locator('#ticketForm button[type="submit"]').click(); w.wait_for_timeout(400)
+    ok("ticket: zonder keuze privé/kaart niet versturen", w.locator('#ticketForm input[name="betaald"][required]').count() == 1 and pg("select count(*) from kastickets")[0] == 0)
+    w.check('#ticketForm input[name="betaald"][value="prive"]'); w.locator('#ticketForm button[type="submit"]').click()
+    pwacht(w, lambda: pg("select count(*) from kastickets")[0] == 1)
+    kt = pg("select id::text, bedrag::float, betaald, status, project_id::text, fotos->0->>'path' from kastickets")
+    ok("ticket ingediend (23,45, privé, foto in de privé map)", kt and kt[1:5] == (23.45, "prive", "ingediend", P) and kt[5].startswith(W + "/") and pg("select count(*) from storage.objects where bucket_id='kastickets' and name=%s", (kt[5],))[0] == 1, kt)
+    ok("ticket: miniatuur via een tijdelijke link", pwacht(w, lambda: "/storage/v1/object/sign/kastickets/" in (w.locator("img[data-kt]").first.get_attribute("src") or "")))
+    w.screenshot(path=WORK + "/shots/t80-werkportaal.png", full_page=True)
+    # --- Planbord: goedkeuren ---
+    p, errs = nieuwe_pagina(b, 1440, 950); login(p, "beheer@test.local")
+    ok("Meer-menu: Arbeiders met teller (1 uur + 1 ticket)", p.evaluate("() => navMeerItems().l.some(x => x[0] === 'arbeiders') && arbTeller() === 2"), p.evaluate("() => [navMeerItems().l.map(x=>x[0]).join(','), typeof arbTeller === 'function' && arbTeller()]"))
+    p.evaluate("() => { S.view='arbeiders'; S.project=null; render(); }"); p.wait_for_timeout(500)
+    mt = p.locator("main").inner_text()
+    ok("scherm Arbeiders: uren en ticket ter goedkeuring", "Kast plaatsen" in mt and "Bouwmarkt Test" in mt and "Sigma Sam" in mt, mt[:500])
+    ok("scherm Arbeiders: miniatuur van het ticket", pwacht(p, lambda: "/object/sign/kastickets/" in (p.locator("img[data-arb-foto]").first.get_attribute("src") or "")))
+    p.fill(f'[data-wu-uren="{wu[0]}"]', "7"); p.locator(f'[data-arb="uren-ok"][data-id="{wu[0]}"]').click()
+    pwacht(p, lambda: pg("select status from werk_uren where id=%s", (wu[0],))[0] == "goedgekeurd")
+    g = pg("select w.status, w.uren::float, w.reden, u.uren::float, u.taak_id::text, t.status from werk_uren w join uren u on u.id = w.uren_id join taken t on t.id = w.taak_id where w.id=%s", (wu[0],))
+    ok("uren goedgekeurd met aanpassing → in Uren (7 u), taak klaar", g and g[0] == "goedgekeurd" and g[1] == 7.0 and g[2] == "Aangepast door BROS van 7,5 u naar 7 u" and g[3] == 7.0 and g[4] == T1 and g[5] == "done", g)
+    p.locator(f'[data-arb="kt-ok"][data-id="{kt[0]}"]').click()
+    pwacht(p, lambda: pg("select status from kastickets where id=%s", (kt[0],))[0] == "goedgekeurd")
+    ok("ticket goedgekeurd → kasticketmail naar het Drive-script", pwacht(p, lambda: any(x.get("action") == "kasticketmail" and x.get("id") == kt[0] for x in gw.DRIVE_LOG)))
+    p.evaluate("async () => { await refetch('kastickets'); render(); }"); p.wait_for_timeout(400)
+    ok("terug te betalen: 23,45 bij Sigma Sam", "Terug te betalen" in p.locator("main").inner_text() and "23,45" in p.locator("main").inner_text())
+    p.locator(f'[data-arb="kt-terug"][data-id="{kt[0]}"]').first.click()
+    ok("terugbetaald afgevinkt", pwacht(p, lambda: pg("select terugbetaald_op is not null from kastickets where id=%s", (kt[0],))[0] is True))
+    # project koppelen
+    p.select_option(f'[data-arb-koppel="{W}"]', P2)
+    ok("project gekoppeld → arbeider ziet het tweede project", pwacht(p, lambda: als(W, "select count(*) from arb_projecten")[0] == 2))
+    ok("arbeider ziet geen taken van anderen op het gekoppelde project", als(W, "select count(*) from arb_taken where project_id=%s", (P2,))[0] == 0)
+    p.locator(f'[data-arb="ontkoppel"][data-uid="{W}"][data-pid="{P2}"]').click()
+    ok("project ontkoppeld", pwacht(p, lambda: als(W, "select count(*) from arb_projecten")[0] == 1))
+    # nieuwe arbeider uitnodigen
+    p.locator('[data-arb="nieuw"]').first.click(); p.wait_for_timeout(200)
+    p.fill("#arb_naam", "Tau Tim"); p.fill("#arb_email", "tau@test.local"); p.locator('[data-arb="nieuw-ok"]').click()
+    ok("+ Arbeider: uitnodiging via het Drive-script", pwacht(p, lambda: any(x.get("action") == "arbeiderlogin" and x.get("email") == "tau@test.local" and x.get("naam") == "Tau Tim" for x in gw.DRIVE_LOG)))
+    p.screenshot(path=WORK + "/shots/t80-arbeiders.png", full_page=True)
+    # team en rol
+    p.evaluate("() => { S.view='team'; render(); }"); p.wait_for_timeout(300)
+    ok("Team: rol Arbeider", "Arbeider" in p.locator("main").inner_text())
+    # tabblad Info in het Planbord
+    p.evaluate(f"() => {{ S.view='projecten'; S.project='{P}'; S.ptab='info'; render(); }}"); p.wait_for_timeout(400)
+    ok("Planbord: tabblad Info in de groep Werk", p.locator('.subtabs button[data-ptab="info"]').count() == 1)
+    ih = p.locator("main .if-grid").inner_html() if p.locator("main .if-grid").count() else ""
+    ok("Info: Maps, route, bellen, mailen, aannemer en lead", "google.com/maps/search" in ih and "google.com/maps/dir" in ih and 'href="tel:+32470123456"' in ih and 'href="mailto:klant@x.be"' in ih and "Omega Olaf" in ih and "Noa" in ih, ih[:500])
+    p.screenshot(path=WORK + "/shots/t80-info.png", full_page=True)
+    # naservice: toewijzen aan een arbeider
+    pg("update projecten set voorlopig_opgeleverd_op = current_date - 10 where id=%s", (P,), f=None)
+    pg("insert into naservice_punten (id, project_id, titel, bron) values (%s,%s,'Deur klemt','mail')", (N1, P), f=None)
+    p.evaluate("async () => { await refetch('projecten'); await refetch('naservice_punten'); render(); }"); p.wait_for_timeout(300)
+    p.evaluate(f"() => nsDetail('{N1}')"); p.wait_for_timeout(300)
+    p.locator('[data-ns="toon"][data-act2="toewijzen"]').click(); p.wait_for_timeout(200)
+    ok("naservice: arbeiders in de keuzelijst", p.locator('#ns_a_contact optgroup[label^="Arbeiders"] option').count() == 1)
+    p.select_option("#ns_a_contact", W); p.locator('[data-ns="doe"]').click()
+    ok("naservice: toegewezen aan de arbeider", pwacht(p, lambda: pg("select arbeider_id::text, contact_id from naservice_punten where id=%s", (N1,)) == (W, None)))
+    ok("naservice: detail toont de arbeider als uitvoerder", pwacht(p, lambda: "Arbeider van BROS" in p.locator("#mform").inner_text() and "Sigma Sam" in p.locator("#mform").inner_text()))
+    # werkportaal: naservicepunt inplannen
+    w.reload(); w.wait_for_timeout(2500); w.locator('nav.tabs [data-tab="projecten"]').click(); w.wait_for_timeout(200); w.locator('main [data-act="proj"]').first.click(); w.wait_for_timeout(300)
+    ok("werkportaal: naservicepunt bij het project", "Deur klemt" in w.locator("main").inner_text())
+    w.fill(f'form[data-ns="ingepland"][data-id="{N1}"] input[name="datum"]', pg("select (current_date + 3)::text")[0]); w.locator(f'form[data-ns="ingepland"][data-id="{N1}"] button').click()
+    ok("werkportaal: naservice ingepland (door 'arbeider' in de tijdlijn) + mail", pwacht(w, lambda: pg("select status from naservice_punten where id=%s", (N1,))[0] == "ingepland")
+       and pg("select door_rol from naservice_gebeurtenissen where punt_id=%s and soort='ingepland'", (N1,))[0] == "arbeider" and any(x.get("action") == "naservicemail" and x.get("id") == N1 for x in gw.DRIVE_LOG))
+    w.wait_for_timeout(800); w.screenshot(path=WORK + "/shots/t80-werkportaal-project.png", full_page=True)
+    # aannemersportaal: tabblad Info
+    a, aerrs = nieuwe_pagina(b, 1300, 900); login(a, "aan@x.be", "/app/aannemer/")
+    ok("aannemer: tabblad Info", a.locator('nav.tabs [data-tab="info"]').count() == 1)
+    if a.locator('nav.tabs [data-tab="info"]').count():
+        a.locator('nav.tabs [data-tab="info"]').click(); a.wait_for_timeout(300)
+        ah = a.locator("main").inner_html()
+        ok("aannemer: werfadres in Maps, bellen en mailen naar de klant", "google.com/maps" in ah and 'href="tel:+32470123456"' in ah and 'href="mailto:klant@x.be"' in ah, ah[:400])
+        a.screenshot(path=WORK + "/shots/t80-aannemer-info.png", full_page=True)
+    ok("geen JS-fouten (werkportaal, Planbord, aannemer)", not [e for e in werrs + errs + aerrs if "PE " in e], werrs + errs + aerrs)
+for kk, v in R.items(): print(("  " if v == "OK" else "✗ ") + kk + ("" if v == "OK" else "  → " + v))
+print(f"\n{sum(v == 'OK' for v in R.values())}/{len(R)} OK")

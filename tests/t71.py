@@ -19,7 +19,7 @@ with sync_playwright() as pw:
     p.evaluate(f"() => {{ S.view='projecten'; S.project='{P}'; S.ptab='taken'; render(); }}"); p.wait_for_timeout(600)
     groepen = p.locator(".pgroepen button").all_inner_texts()
     ok("5 groepen: Werk, Ontwerp, Financieel, Werf, Dossier", [g.split()[0] for g in groepen] == ["Werk", "Ontwerp", "Financieel", "Werf", "Dossier"], groepen)
-    ok("Werk: tabbladen Taken, Planning, Uren", p.locator(".subtabs button").all_inner_texts()[:3] == ["Taken", "Planning", "Uren"], p.locator(".subtabs button").all_inner_texts())
+    ok("Werk: tabbladen Taken, Info, Planning, Uren", p.locator(".subtabs button").all_inner_texts()[:4] == ["Taken", "Info", "Planning", "Uren"], p.locator(".subtabs button").all_inner_texts())
     p.locator(".pgroepen button", has_text="Financieel").click(); p.wait_for_timeout(500)
     ok("Financieel opent de meetstaat, tabbladen Meetstaat + Facturatie", p.evaluate("() => S.ptab") == "meetstaat" and p.locator(".subtabs button").all_inner_texts() == ["Meetstaat", "Facturatie"], p.locator(".subtabs button").all_inner_texts())
     p.locator(".subtabs [data-ptab=facturatie]").click(); p.wait_for_timeout(400); p.locator(".pgroepen button", has_text="Werk").click(); p.wait_for_timeout(300); p.locator(".pgroepen button", has_text="Financieel").click(); p.wait_for_timeout(400)

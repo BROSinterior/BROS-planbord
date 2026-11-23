@@ -23,7 +23,7 @@ Statische webapp (geen build-stap) op een Supabase-database.
 | `version.json` | versienummer (enkel de laatste versie); de app meldt een nieuwe versie aan wie ze open heeft |
 | `CHANGELOG.md` | versiegeschiedenis (vanaf 1.48 niet meer in version.json) |
 | `vendor/supabase-2.45.4.js` (+ `591.supabase.js`) | de Supabase-bibliotheek, zelf gehost (geen CDN nodig) |
-| `sql/001_init.sql` … `sql/070_*.sql` | databasescripts, in volgorde uit te voeren (`versie_schema` in instellingen bewaakt de volgorde vanaf 022) |
+| `sql/001_init.sql` … `sql/071_*.sql` | databasescripts, in volgorde uit te voeren (`versie_schema` in instellingen bewaakt de volgorde vanaf 022) |
 | `drive/Code.gs` | Google Apps Script dat projectmappen aanmaakt/koppelt op Drive en de meetstaat-export wegschrijft (installatie: zie bovenaan dat bestand) |
 | `drive/YukiArchief.gs` | klein Apps Script voor het account archief@bros.be: leest daar de Yuki-factuurmails en stuurt ze naar het Drive-script (v1.50.1, zie *Yuki-mails uit archief@bros.be*) |
 | `agenda.js` | gedeeld (Planbord en portalen): agendabestand (.ics) en Google Agenda-link voor afspraken (script 041) |
@@ -32,6 +32,9 @@ Statische webapp (geen build-stap) op een Supabase-database.
 | `klant/` | het klantenportaal (index.html + portaal.js): alleen-lezen zicht van de bouwheer op zijn project |
 | `werf/` | de werfmodus voor op de smartphone (vaststellingen met foto's, werkt ook zonder bereik; installeerbaar als app) — ook voor aannemers, beperkt tot hun eigen punten |
 | `aannemer/` | het aannemersportaal (index.html + aannemer.js): werfpunten afwerken, plannen, verslagen, documenten, planning, prijsaanvragen, facturen, vragen aan BROS; `handleiding.json` = de handleiding (ook de bron van de hulp-assistent) |
+| `arbeider/` | het werkportaal voor arbeiders van BROS (index.html + arbeider.js, script 071): taken met werfadres en klant, uren indienen, kastickets, werfpunten en naservice — geen prijzen |
+| `arbeiders.js` | Planbord: Meer ▾ → Arbeiders (enkel beheer) — logins, projecten koppelen, uren en kastickets goedkeuren, terugbetalingen |
+| `info-weergave.js` | gedeelde weergave van het tabblad Info: werfadres (Google Maps, route), bellen en mailen |
 | `af-beheer.js` | Planbord: facturen van aannemers opvolgen (Facturatie per project en tabblad Facturen › Aannemers, script 047) |
 | `fin-planning.js` | Planbord: Rapporten › Financiële planning — jaarplanning, businessplan, pdf en Excel voor de bank (script 049, enkel beheer; projecten in/uit: script 050) |
 | `vergaderingen.js` | Planbord: tabblad Vergaderingen per project (rechtstreeks opnemen met de microfoon (1.58) of een opname opladen, transcript, conceptverslag controleren, taken) en het overzicht van het interne project (script 051) |
@@ -78,6 +81,7 @@ Statische webapp (geen build-stap) op een Supabase-database.
 
 - **Beheer**: projecten aanmaken/bewerken, forfaits en uurtarieven zien, medewerkers beheren, uren van iedereen bewerken.
 - **Klant** en **aannemer**: externe logins voor het klantenportaal (`klant/`) en het aannemersportaal (`aannemer/`), gekoppeld aan een contact; ze lezen uitsluitend hun eigen views (`klant_*`, `aan_*`) en schrijven enkel via functies. Zie de secties hieronder.
+- **Arbeider** (script 071): login voor het werkportaal (`arbeider/`). Hij ziet enkel zijn taken en gekoppelde projecten (views `arb_*`) en schrijft enkel via functies (`werk_uren_indienen`, `kasticket_indienen`, `arbeider_werfpunt_opgelost`, `naservice_actie`). Hij ziet geen meetstaten, prijzen of facturatie.
 - **Medewerker**: projecten, taken, planning en meetstaat (met klantprijzen) zien; taken, meetstaatposten (omschrijving, hoeveelheid, status, locatie) en eigen uren bewerken; eigen profiel aanpassen. Geen kostprijzen, marges, richtprijzen, uurtarieven of interne kosten — sinds script 012 ook afgeschermd in de database (tabel `meetstaat_prijzen` en views `meetstaat_posten_v`, `loten_v`, `posten_v`). Een post uit de bibliotheek krijgt zijn richtprijs automatisch als kostprijs, ook als een medewerker ze toevoegt; beheer vult of corrigeert de prijzen daarna.
 
 ## Drive-koppeling (script 006 + drive/Code.gs)
@@ -210,6 +214,14 @@ Veel meetstaten zijn met klantprijzen uit Excel ingelezen: kostprijs = klantprij
 - Alleen beheer ziet of wijzigt dit (tabel `ms_raming`, RLS). Klanten, aannemers en medewerkers zien niets; de pdf/Excel voor de klant blijven ongewijzigd.
 
 Activeren: Supabase → SQL Editor → `sql/052_marges_raming.sql` → Run (na 051; controle `1 | 1 | 52`). Optioneel: nieuw `drive/Code.gs` (neemt `ms_raming` mee in de wekelijkse back-up) als `Code.ingevuld.gs` plakken en een nieuwe versie deployen.
+
+## Arbeiders en werkportaal (script 071 + drive/Code.gs, v1.80)
+
+- Meer ▾ → **Arbeiders** (enkel beheer): "+ Arbeider" maakt een login via het Drive-script (actie `arbeiderlogin`, uitnodigingsmail met een link naar `arbeider/`). Daar koppel je ook projecten en stuur je de login opnieuw.
+- **Uren**: tabel `werk_uren` met status ingediend, goedgekeurd of teruggestuurd. Een beheerder of medewerker keurt goed met `werk_uren_beoordeel`. Goedgekeurde uren komen in `uren`, en bij "taak is klaar" gaat de taak op afgewerkt.
+- **Kastickets**: tabel `kastickets` met de foto in de privé opslag `kastickets/<arbeider>/…jpg`. Na goedkeuring (`kasticket_beoordeel`, enkel beheer) mailt het Drive-script de foto naar `YUKI_INBOX` (standaard bros@yukiworks.be). Dat gebeurt meteen (actie `kasticketmail`) en elk uur als vangnet. Privé betaalde tickets vink je af met `kasticket_terugbetaald`.
+- **Tabblad Info** (Planbord, aannemersportaal via de view `aan_klantinfo`, werkportaal): werfadres met Google Maps en route, bellen (`tel:`) en mailen (`mailto:`).
+- Activeren: `sql/071` uitvoeren (controle `3|8|1|71`), het nieuwe `drive/Code.gs` online zetten (nieuwe implementatie) en pushen. Voeg in Supabase → Authentication → URL Configuration → Redirect URLs ook `https://brosinterior.github.io/BROS-planbord/arbeider/` toe.
 
 ## Naservice (script 069 + drive/Code.gs, v1.77)
 

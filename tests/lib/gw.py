@@ -54,6 +54,8 @@ class H(http.server.BaseHTTPRequestHandler):
             for k in ("Content-Type", "Content-Range", "Preference-Applied", "Location"):
                 if hdrs.get(k): self.send_header(k, hdrs.get(k))
             self.send_header("Content-Length", str(len(data))); self.end_headers(); self.wfile.write(data); return
+        if p.startswith("/storage/v1/"):   # 1.80: opslag — uploaden en lezen zoals Supabase, met de RLS-regels van storage.objects
+            return self._opslag(m, p[len("/storage/v1"):])
         if p.startswith("/drive"):
             b = json.loads(self._body() or b"{}"); DRIVE_LOG.append(b); a = b.get("action")
             if a == "bestand":
@@ -76,6 +78,34 @@ class H(http.server.BaseHTTPRequestHandler):
             if not os.path.exists(f): self.send_response(404); self.end_headers(); return
             data = open(f, "rb").read(); self.send_response(200); self.send_header("Content-Type", mimetypes.guess_type(f)[0] or "application/octet-stream"); self.send_header("Content-Length", str(len(data))); self.end_headers(); self.wfile.write(data); return
         self.send_response(404); self.end_headers()
+    def _als(self, uid, sql, args):
+        with psycopg.connect(DSN) as c:
+            cur = c.cursor(); cur.execute("set local role authenticated"); cur.execute("select set_config('request.jwt.claim.sub',%s,true)", (uid,))
+            cur.execute(sql, args); r = cur.fetchall() if cur.description else None; c.commit(); return r
+    def _opslag(self, m, p):
+        from urllib.parse import unquote, urlparse
+        pad = unquote(urlparse(p).path); u = self._user()
+        if m == "POST" and pad.startswith("/object/sign/"):   # createSignedUrl(s)
+            bucket = pad[len("/object/sign/"):].split("/")[0]; b = json.loads(self._body() or b"{}")
+            paden = b.get("paths") or ["/".join(pad[len("/object/sign/"):].split("/")[1:])]
+            if not u: return self._json(400, {"error": "Unauthorized", "message": "geen login"})
+            mag = {r[0] for r in (self._als(u["sub"], "select name from storage.objects where bucket_id=%s and name = any(%s)", (bucket, paden)) or [])}
+            uit = [{"path": x, "signedURL": f"/object/sign/{bucket}/{x}?token=t" if x in mag else None, "error": None if x in mag else "Either the object does not exist or you do not have access to it"} for x in paden]
+            return self._json(200, uit if b.get("paths") else (uit[0] if uit[0]["signedURL"] else {"error": "not found"}))
+        if m in ("POST", "PUT") and pad.startswith("/object/"):
+            bucket, naam = pad[len("/object/"):].split("/", 1); data = self._body()
+            if not u: return self._json(400, {"statusCode": "403", "error": "Unauthorized", "message": "geen login"})
+            try: self._als(u["sub"], "insert into storage.objects (bucket_id, name, owner) values (%s,%s,%s)", (bucket, naam, u["sub"]))
+            except psycopg.Error as e: return self._json(400, {"statusCode": "403", "error": "Unauthorized", "message": "new row violates row-level security policy"})
+            i = data.find(b"\xff\xd8"); j = data.rfind(b"\xff\xd9")   # supabase-js stuurt een Blob als multipart: de jpg eruit halen
+            OPSLAG[bucket + "/" + naam] = data[i:j + 2] if i >= 0 and j > i else data
+            return self._json(200, {"Key": bucket + "/" + naam, "Id": str(uuid.uuid4())})
+        if m == "GET" and (pad.startswith("/object/sign/") or pad.startswith("/object/public/")):
+            k = pad.split("/", 3)[3]
+            if k not in OPSLAG: self.send_response(404); self._cors(); self.end_headers(); return
+            data = OPSLAG[k]; self.send_response(200); self._cors(); self.send_header("Content-Type", "image/jpeg"); self.send_header("Content-Length", str(len(data))); self.end_headers(); self.wfile.write(data); return
+        return self._json(400, {"error": "niet ondersteund in de test"})
+OPSLAG = {}
 class S(socketserver.ThreadingMixIn, http.server.HTTPServer): daemon_threads = True; allow_reuse_address = True
 def start(port=55400):
     srv = S(("127.0.0.1", port), H); threading.Thread(target=srv.serve_forever, daemon=True).start(); return srv

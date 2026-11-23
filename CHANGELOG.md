@@ -2,6 +2,17 @@
 
 De nieuwste versie staat bovenaan. (Vanaf 1.48 houdt `version.json` enkel de laatste versie bij; het Planbord vraagt dat bestand elke 5 minuten op.)
 
+## 1.80.0 — 2026-11-23 (databasescript 071, nieuw drive/Code.gs online zetten, pushen)
+
+**Arbeiders met een eigen werkportaal (`arbeider/`).**
+- **Login**: Meer ▾ → Arbeiders → "+ Arbeider" (enkel beheer). De arbeider krijgt een mail om een wachtwoord te kiezen. Bestaande logins van klanten, aannemers of teamleden worden nooit omgezet.
+- **Wat hij ziet**: enkel zijn taken en de projecten die je aan hem koppelt. Hij ziet de planning, het werfadres, de klantgegevens, de plannen, zijn werfpunten en zijn naservicepunten. Hij ziet geen meetstaten, prijzen, facturatie of documenten.
+- **Taken** wijs je toe zoals aan een medewerker, met een timing en geplande uren. Werfpunten en naservicepunten kan je ook aan een arbeider toewijzen.
+- **Uren**: na het werk bevestigt hij per taak de geplande uren of past ze aan (met van–tot, een opmerking en "taak is klaar"). Hij dient ze daarna in. Jij keurt goed (eventueel na aanpassing; de reden komt er automatisch bij) of stuurt terug met een reden. Goedgekeurde uren komen in Uren.
+- **Kastickets**: hij neemt een foto en vult het bedrag en het project in. Hij duidt aan of hij privé betaalde of met de kaart van BROS. Na jouw goedkeuring mailt het Drive-script de foto naar de Yuki-inbox (`bros@yukiworks.be`, aan te passen met de scripteigenschap `YUKI_INBOX`). Privé betaalde tickets blijven bij "Terug te betalen" tot je ze afvinkt.
+
+**Tabblad Info** (Planbord: Project › Werk › Info; aannemersportaal; werkportaal): toont het werfadres met "Open in Google Maps" en "Route". Telefoonnummers zijn klikbaar om te bellen, e-mailadressen om te mailen.
+
 ## 1.79.0 — 2026-11-18 (nieuw drive/Code.gs online zetten, pushen; geen databasescript)
 
 **Naar Yuki: ingesteld volgens het antwoord van dnf.**

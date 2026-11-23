@@ -15,6 +15,9 @@ const nsOpen = (n) => n.status !== "afgesloten" && n.status !== "geweigerd";
 const nsActieNodig = (n) => n.status === "ontvangen" || n.status === "opgelost";   // BROS moet iets doen
 const nsProjecten = () => projects().filter(p => p.voorlopig_opgeleverd_op);
 const nsTeller = (pid) => nsKlaar() ? nsPunten(pid).filter(nsActieNodig).length : 0;
+/* 1.80 (script 071): een punt kan ook aan een arbeider van BROS (werkportaal) toegewezen zijn */
+const nsArbeiders = () => schemaV() >= 71 ? Object.values(S.profiles || {}).filter(u => u.role === "arbeider" && u.active !== false).sort((a, b) => (a.name || "").localeCompare(b.name || "")) : [];
+const nsUitvoerder = (n) => { if (n.arbeider_id && S.profiles[n.arbeider_id]) { const u = S.profiles[n.arbeider_id]; return { naam: u.name, email: u.email, user_id: u.id, arbeider: true }; } return n.contact_id && S.contacten[n.contact_id] || null; };
 const nsAannemers = (pid) => { const z = new Map(); contactsOf(pid).filter(x => !["bouwheer", "contactpersoon"].includes(x.rol)).forEach(x => { if (!z.has(x.c.id)) z.set(x.c.id, x); }); return [...z.values()]; };
 /* 1.78 (script 070): een beheerder past de datum aan van een geregistreerde actie of van de ontvangst van een door BROS geregistreerde melding */
 const nsDatumAanpasbaar = (x) => isBeheer() && schemaV() >= 70 && (x.soort === "registratie" || (x.soort === "ontvangen" && x.punt_id && S.naservice_punten[x.punt_id] && S.naservice_punten[x.punt_id].bron !== "klant"));
@@ -55,7 +58,7 @@ function vNaservice(p) {
 }
 function nsKaart(n) {
   const [, c] = NSW.STATUS[n.status] || ["", "ontv"]; const d = NSW.leeftijd(n); const f = (n.fotos || [])[0];
-  const aan = n.contact_id && S.contacten[n.contact_id];
+  const aan = nsUitvoerder(n);
   return `<button type="button" class="ns-kaart ns-k-${c}" data-ns="punt" data-id="${n.id}"><div class="ns-kaart-t"><div style="min-width:0"><span class="muted num" style="font-size:11px">${NSW.nr(n)}</span> ${n.prioriteit === "dringend" ? `<span class="pill late" style="font-size:10px">dringend</span>` : ""}<br><b>${esc(n.titel)}</b>
       <small>${esc([n.ruimte, NSW.bronTekst(n.bron)].filter(Boolean).join(" · "))}</small>
       ${aan ? `<small>→ ${esc(aan.naam)}${n.gepland_op && n.status === "ingepland" ? " · " + esc(NSW.fmtKort(n.gepland_op)) : ""}</small>` : ""}</div>
@@ -148,7 +151,7 @@ function nsPuntForm(pid) {
 /* ---------- detail van een punt: stappen, acties en de volledige historiek ---------- */
 function nsDetail(id, open) {
   const n = S.naservice_punten[id]; if (!n) return; const p = S.projecten[n.project_id];
-  const evs = nsEvs(x => x.punt_id === id); const aan = n.contact_id && S.contacten[n.contact_id];
+  const evs = nsEvs(x => x.punt_id === id); const aan = nsUitvoerder(n);
   const aannemers = nsAannemers(n.project_id); const opIds = new Set(contactsOf(n.project_id).map(x => x.c.id));
   const anderen = Object.values(S.contacten || {}).filter(c => !opIds.has(c.id) && c.soort !== "klant").sort((a, b) => (a.naam || "").localeCompare(b.naam || ""));
   const knop = (act, lbl, cls = "") => `<button type="button" class="btn sm ${cls}" data-ns="toon" data-act2="${act}">${lbl}</button>`;
@@ -166,7 +169,7 @@ function nsDetail(id, open) {
       <div><div class="muted" style="font-size:12px">Gemeld ${esc(NSW.bronTekst(n.bron))}${n.gemeld_naam ? " door " + esc(n.gemeld_naam) : ""} · ${esc(NSW.fmtTijd(n.ontvangen_op))}${n.ruimte ? " · " + esc(n.ruimte) : ""}</div>
         ${n.omschrijving ? `<div style="white-space:pre-line;margin-top:6px;font-size:14px">${esc(n.omschrijving)}</div>` : ""}
         ${fotos.length ? `<div class="ns-tl-fotos">${fotos.map(f => `<a href="${esc(f.url)}" target="_blank" rel="noopener"><img src="${esc(f.url)}" alt=""></a>`).join("")}</div>` : ""}</div>
-      <div style="border:1px solid var(--line);border-radius:12px;padding:12px"><div class="muted" style="font-size:12px;margin-bottom:4px">Aannemer</div><div style="font-size:14px">${aan ? `<b>${esc(aan.naam)}</b>${aan.email ? `<div class="muted" style="font-size:12px">${esc(aan.email)}${aan.user_id ? "" : " · geen portaaltoegang"}</div>` : `<div style="font-size:12px;color:var(--crit)">geen e-mailadres</div>`}` : `<span class="muted">nog niemand</span>`}</div>
+      <div style="border:1px solid var(--line);border-radius:12px;padding:12px"><div class="muted" style="font-size:12px;margin-bottom:4px">${aan && aan.arbeider ? "Arbeider van BROS (werkportaal)" : "Aannemer"}</div><div style="font-size:14px">${aan ? `<b>${esc(aan.naam)}</b>${aan.email ? `<div class="muted" style="font-size:12px">${esc(aan.email)}${aan.user_id ? "" : " · geen portaaltoegang"}</div>` : `<div style="font-size:12px;color:var(--crit)">geen e-mailadres</div>`}` : `<span class="muted">nog niemand</span>`}</div>
         ${n.gepland_op ? `<div style="margin-top:8px;font-size:14px">Ingepland op <b>${esc(NSW.fmt(n.gepland_op))}</b></div>` : ""}</div>
     </div>
     <div style="display:flex;gap:6px;flex-wrap:wrap;margin:16px 0 4px">${acties}</div>
@@ -188,7 +191,7 @@ function nsDetail(id, open) {
   if (open) nsToon(open);
   const dl = (el) => el && el.addEventListener("change", () => { const reg = $('#mform input[name="ns_soort"]:checked').value === "registratie"; $("#ns_op").style.display = reg ? "" : "none"; });
   document.querySelectorAll('#mform input[name="ns_soort"]').forEach(dl);
-  NS.aannemers = aannemers; NS.anderen = anderen;
+  NS.aannemers = aannemers; NS.anderen = anderen; NS.arbeiders = nsArbeiders();
 }
 const NS = {};
 function nsToon(act) {
@@ -199,7 +202,7 @@ function nsToon(act) {
   let h = "";
   if (act === "aanvaard") h = vak(`<b>Aanvaarden als naservice</b>${tekst("Toelichting voor de klant (optioneel)")}${zicht}`, "Aanvaarden");
   else if (act === "geweigerd") h = vak(`<b>Valt niet onder de naservice</b><div class="muted" style="font-size:12px">bv. normaal gebruik, onderhoud, schade door derden — de klant ziet je uitleg.</div>${tekst("Waarom niet? (verplicht)")}`, "Bevestigen", "danger");
-  else if (act === "toewijzen") h = vak(`<b>Toewijzen aan een aannemer</b><select id="ns_a_contact" style="width:100%;margin-top:6px"><option value="">— kies —</option>${NS.aannemers.length ? `<optgroup label="Op dit project">${NS.aannemers.map(x => `<option value="${x.c.id}">${esc(x.c.naam)}${x.c.email ? "" : " (geen e-mail)"}</option>`).join("")}</optgroup>` : ""}<optgroup label="Andere (wordt aan het project gekoppeld)">${NS.anderen.map(c => `<option value="${c.id}">${esc(c.naam)}${c.bedrijf && c.bedrijf !== c.naam ? " – " + esc(c.bedrijf) : ""}</option>`).join("")}</optgroup></select>${tekst("Opdracht voor de aannemer (optioneel) — bv. graag deze week, sleutel bij de buren")}<div class="muted" style="font-size:12px;margin-top:4px">De aannemer krijgt een mail en ziet het punt (met foto's en historiek) in zijn portaal. Hij plant zelf een datum en meldt het als opgelost.</div>`, "Toewijzen");
+  else if (act === "toewijzen") h = vak(`<b>Toewijzen aan een aannemer of arbeider</b><select id="ns_a_contact" style="width:100%;margin-top:6px"><option value="">— kies —</option>${NS.aannemers.length ? `<optgroup label="Op dit project">${NS.aannemers.map(x => `<option value="${x.c.id}">${esc(x.c.naam)}${x.c.email ? "" : " (geen e-mail)"}</option>`).join("")}</optgroup>` : ""}${(NS.arbeiders || []).length ? `<optgroup label="Arbeiders van BROS (werkportaal)">${NS.arbeiders.map(u => `<option value="${u.id}" ${n.arbeider_id === u.id ? "selected" : ""}>${esc(u.name)}</option>`).join("")}</optgroup>` : ""}<optgroup label="Andere (wordt aan het project gekoppeld)">${NS.anderen.map(c => `<option value="${c.id}">${esc(c.naam)}${c.bedrijf && c.bedrijf !== c.naam ? " – " + esc(c.bedrijf) : ""}</option>`).join("")}</optgroup></select>${tekst("Opdracht voor de aannemer (optioneel) — bv. graag deze week, sleutel bij de buren")}<div class="muted" style="font-size:12px;margin-top:4px">De aannemer krijgt een mail en ziet het punt (met foto's en historiek) in zijn portaal. Hij plant zelf een datum en meldt het als opgelost.</div>`, "Toewijzen");
   else if (act === "ingepland") h = vak(`<b>Herstelling inplannen</b><input id="ns_a_datum" type="date" value="${esc(n.gepland_op || addDays(todayIso, 7))}" style="margin-top:6px;display:block">${tekst("Opmerking (optioneel)")}${zicht}`, "Inplannen");
   else if (act === "opgelost") h = vak(`<b>Opgelost</b>${tekst("Wat werd er gedaan? (optioneel)")}<input id="ns_a_fotos" type="file" accept="image/*" multiple style="margin-top:6px">${zicht}`, "Opgelost melden");
   else if (act === "afgesloten") h = vak(`<b>Afsluiten</b>${tekst("Toelichting (optioneel)")}${zicht}`, "Afsluiten");
@@ -266,7 +269,7 @@ document.addEventListener("click", async (e) => {
     el.disabled = true;
     if (act === "opgelost" && $("#ns_a_fotos")) { try { o.fotos = []; for (const f of [...$("#ns_a_fotos").files].slice(0, 10)) { const x = await fotoUpload(n.project_id, "naservice", f); o.fotos.push({ path: x.path, url: x.url, w: x.w, h: x.h }); } } catch (x) { el.disabled = false; toast("Foto uploaden mislukte: " + (x.message || x), 7000); return; } }
     const r = await nsActie(d.id, act, o); el.disabled = false; if (!r) return;
-    if (act === "toewijzen") refetch("project_contacten");
+    if (act === "toewijzen") { refetch("project_contacten"); if (schemaV() >= 71) refetch("project_arbeiders"); }
     toast({ aanvaard: "Aanvaard", geweigerd: "Niet onder naservice — de klant krijgt je uitleg", toewijzen: "Toegewezen — de aannemer krijgt binnen het uur een mail", ingepland: "Ingepland", opgelost: "Opgelost gemeld", afgesloten: "Afgesloten", heropend: "Heropend" }[act] || "Bewaard");
     return nsDetail(d.id);
   }

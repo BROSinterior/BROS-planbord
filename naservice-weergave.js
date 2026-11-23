@@ -23,7 +23,7 @@
     return jy + "-" + String(jm + 1).padStart(2, "0") + "-" + String(Math.min(d, max)).padStart(2, "0");
   }
   const STATUS = { ontvangen: ["Ontvangen", "ontv"], aanvaard: ["Aanvaard", "aanv"], ingepland: ["Ingepland", "plan"], opgelost: ["Opgelost", "opg"], afgesloten: ["Afgesloten", "af"], geweigerd: ["Niet onder naservice", "weg"] };
-  const ROL = { bros: "BROS", klant: "Klant", aannemer: "Aannemer", systeem: "Planbord" };
+  const ROL = { bros: "BROS", klant: "Klant", aannemer: "Aannemer", arbeider: "BROS-team", systeem: "Planbord" };
   const SOORT = { ontvangen: ["↓", "Melding ontvangen"], aanvaard: ["✓", "Aanvaard als naservice"], geweigerd: ["✕", "Valt niet onder de naservice"], toegewezen: ["→", "Vakman ingeschakeld"],
     ingepland: ["◷", "Herstelling ingepland"], opgelost: ["✔", "Gemeld als opgelost"], afgesloten: ["■", "Afgesloten"], heropend: ["↺", "Heropend"], bericht: ["✎", "Bericht"],
     registratie: ["✎", "Actie"], voorlopig: ["◐", "Voorlopig opgeleverd"], definitief: ["●", "Definitief opgeleverd"], voorbehoud: ["!", "Voorbehoud bij de definitieve oplevering"], termijn: ["⋯", "Oplevering aangepast"] };
@@ -123,7 +123,7 @@
 .ns-tl::before{content:"";position:absolute;left:15px;top:6px;bottom:6px;width:2px;background:var(--line)}
 .ns-tl-r{display:flex;gap:12px;position:relative;padding:0 0 16px}
 .ns-tl-ic{flex:0 0 32px;height:32px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:14px;font-weight:700;color:#fff;background:var(--muted);position:relative;z-index:1;border:3px solid var(--surface)}
-.ns-rol-bros .ns-tl-ic{background:var(--ink)}.ns-rol-klant .ns-tl-ic{background:var(--blue,var(--accent))}.ns-rol-aannemer .ns-tl-ic{background:var(--warn)}.ns-rol-systeem .ns-tl-ic{background:var(--muted)}
+.ns-rol-bros .ns-tl-ic{background:var(--ink)}.ns-rol-klant .ns-tl-ic{background:var(--blue,var(--accent))}.ns-rol-aannemer .ns-tl-ic{background:var(--warn)}.ns-rol-systeem .ns-tl-ic{background:var(--muted)}.ns-rol-arbeider .ns-tl-ic{background:var(--ok)}
 .ns-s-geweigerd .ns-tl-ic{background:var(--crit)}.ns-s-afgesloten .ns-tl-ic,.ns-s-definitief .ns-tl-ic{background:var(--ok)}.ns-s-voorbehoud .ns-tl-ic{background:var(--warn)}
 .ns-tl-b{flex:1;min-width:0;padding-top:4px}
 .ns-tl-kop{display:flex;gap:8px;flex-wrap:wrap;align-items:baseline}
@@ -131,6 +131,7 @@
 .ns-tl-wie{font-size:13px;color:var(--ink-2,var(--ink))}
 .ns-rolchip{display:inline-block;font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;padding:1px 6px;border-radius:5px;margin-right:6px;background:var(--surface-2);color:var(--muted)}
 .ns-rol-klant .ns-rolchip{background:color-mix(in srgb,var(--blue,var(--accent)) 15%,transparent);color:var(--blue,var(--accent))}
+.ns-rol-arbeider .ns-rolchip{background:color-mix(in srgb,var(--ok) 16%,transparent);color:var(--ok)}
 .ns-rol-aannemer .ns-rolchip{background:color-mix(in srgb,var(--warn) 18%,transparent);color:var(--warn)}
 .ns-tl-tekst{white-space:pre-line;font-size:14px;margin-top:4px;padding:8px 10px;background:var(--surface-2);border-radius:8px}
 .ns-tl-fotos{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}.ns-tl-fotos img{width:72px;height:72px;object-fit:cover;border-radius:8px;display:block}

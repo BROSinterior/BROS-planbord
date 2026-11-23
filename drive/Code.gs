@@ -67,6 +67,8 @@ function doPost(e) {
     if (body.action === "template") { caller(body.token, false); return json(getTemplate(String(body.match || "MEETSTAAT"))); }
     if (body.action === "put") { caller(body.token, false); onderProjecten(String(body.folderId || "")); return json(putFile(body)); }
     if (body.action === "invite") return json(portaalInvite(body));
+    if (body.action === "arbeiderlogin") return json(arbeiderLogin(body));   // 1.80: login voor een arbeider (beheer)
+    if (body.action === "kasticketmail") return json(kasticketMail(body));   // 1.80: goedgekeurd kasticket meteen naar Yuki (beheer)
     if (body.action === "share") return json(portaalShare(body));
     if (body.action === "notitiemail") return json(notitieMail(body));
     if (body.action === "ontwerpmail") return json(ontwerpMail(body));   // 1.63 (script 059): ontwerpronde gepubliceerd → mail aan de klant(en) met portaaltoegang
@@ -428,13 +430,13 @@ function portaalResetIntern(body) {
   if (!quotum("reset-dag:" + email, 4, 86400) || !mailRuimte(1)) return { ok: true };   // 1.48: max. 4 per dag per adres, en nooit het laatste dagquotum (reserve voor codes en uitnodigingen)
   if (!quotum("reset-alle", 30, 3600)) return { ok: true };           // en hoogstens 30 per uur in totaal
   try {
-    const prof = pbAdmin("/rest/v1/profiles?email=eq." + encodeURIComponent(email) + "&role=in.(klant,aannemer)&active=eq.true&select=id,name,role", "get");
+    const prof = pbAdmin("/rest/v1/profiles?email=eq." + encodeURIComponent(email) + "&role=in.(klant,aannemer,arbeider)&active=eq.true&select=id,name,role", "get");
     if (!prof || !prof.length) return { ok: true };
-    const url = prof[0].role === "aannemer" ? PORTAAL.URL_AANNEMER : PORTAAL.URL;
+    const url = prof[0].role === "aannemer" ? PORTAAL.URL_AANNEMER : prof[0].role === "arbeider" ? urlArbeider() : PORTAAL.URL;
     const j = pbAdmin("/auth/v1/admin/generate_link", "post", { type: "recovery", email: email, redirect_to: url });
     const link = j.action_link || (j.properties && j.properties.action_link); if (!link) return { ok: true };
     const naam = prof[0].name || "";
-    const pnaam = prof[0].role === "aannemer" ? "BROS-aannemersportaal" : "BROS-klantenportaal";
+    const pnaam = prof[0].role === "aannemer" ? "BROS-aannemersportaal" : prof[0].role === "arbeider" ? "BROS-werkportaal" : "BROS-klantenportaal";
     portaalMail(email, "Nieuw wachtwoord voor je " + pnaam, "Beste " + naam + ",\n\nVia deze link kies je een nieuw wachtwoord voor het " + pnaam + ":\n" + link + "\n\nVroeg je dit niet aan, dan mag je deze mail negeren.\n\nBROS",
       "<div style=\"font-family:Helvetica,Arial,sans-serif;font-size:15px;line-height:1.5;color:#1B1E1C\"><p>Beste " + H(naam) + ",</p><p>Via de knop hieronder kies je een nieuw wachtwoord voor het " + pnaam + ".</p><p style=\"margin:24px 0\"><a href=\"" + link + "\" style=\"background:#1B1E1C;color:#fff;text-decoration:none;padding:12px 20px;border-radius:8px;font-weight:600;display:inline-block\">Nieuw wachtwoord kiezen</a></p><p style=\"color:#767D78;font-size:13px\">Vroeg je dit niet aan, dan mag je deze mail negeren.</p><p>BROS</p></div>");
   } catch (e) { Logger.log("reset: " + e); }
@@ -583,6 +585,81 @@ function meerwerkMail(body) {
   return { ok: true, naar: naar, zonder: zonder };
 }
 /* =====================================================================
+   1.80 (script 071) — arbeiders: login, kastickets naar Yuki
+   - arbeiderLogin (beheer): login voor een arbeider van BROS (werkportaal arbeider/), met een uitnodiging per mail.
+   - kasticketsMailen: een goedgekeurd kasticket (foto) gaat naar de Yuki-inbox (scripteigenschap YUKI_INBOX, standaard
+     bros@yukiworks.be) met "betaald met de kaart van BROS" of "privé betaald door … — terug te betalen". Meteen na de
+     goedkeuring (actie "kasticketmail") en elk uur als vangnet.
+   ===================================================================== */
+function urlArbeider() { return PORTAAL.URL.replace(/klant\/?$/, "arbeider/"); }
+function yukiInbox() { return instelling("YUKI_INBOX", "bros@yukiworks.be"); }
+function arbeiderLogin(body) {
+  const wie = caller(body.token, true);
+  const email = String(body.email || "").trim().toLowerCase(); const naam = String(body.naam || "").trim().slice(0, 80);
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return { ok: false, error: "Geen geldig e-mailadres: " + email };
+  if (naam.length < 2) return { ok: false, error: "Vul de naam van de arbeider in." };
+  const url = urlArbeider(); let j, bestaand = false;
+  try { j = pbAdmin("/auth/v1/admin/generate_link", "post", { type: "invite", email: email, data: { name: naam }, redirect_to: url }); }
+  catch (e) {
+    if (!/already|exists|registered|duplicate/i.test(String(e))) return { ok: false, error: String(e.message || e) };
+    bestaand = true;
+    j = pbAdmin("/auth/v1/admin/generate_link", "post", { type: "recovery", email: email, redirect_to: url });
+  }
+  const link = j.action_link || (j.properties && j.properties.action_link); let userId = j.id || (j.user && j.user.id);
+  if (!userId) { const pr = pbAdmin("/rest/v1/profiles?email=eq." + encodeURIComponent(email) + "&select=id", "get") || []; userId = pr[0] && pr[0].id; }
+  if (!link || !userId) return { ok: false, error: "Geen uitnodigingslink gekregen van Supabase." };
+  const prof = (pbAdmin("/rest/v1/profiles?id=eq." + userId + "&select=role,active", "get") || [])[0];
+  // een bestaande login van iemand anders (team, klant, aannemer) nooit omzetten; een nieuwe (inactieve) registratie wel
+  if (bestaand && prof && prof.role !== "arbeider" && !(prof.role === "medewerker" && !prof.active))
+    return { ok: false, error: "Dit e-mailadres hoort al bij een " + (prof.role === "beheer" || prof.role === "medewerker" ? "teamlid van het Planbord" : "login als " + prof.role) + "; gebruik een ander adres." };
+  if (bestaand && prof && prof.role === "medewerker" && !prof.active && ["uren?user_id", "taken?assignee", "projecten?lead"].some(q => (pbAdmin("/rest/v1/" + q + "=eq." + userId + "&select=id&limit=1", "get") || []).length))
+    return { ok: false, error: "Dit e-mailadres hoort bij een oud-teamlid met uren of taken; zet die login om in Supabase of gebruik een ander adres." };
+  if (bestaand && prof && prof.role === "arbeider" && prof.active === false)   // 1.80b: een uitgeschakelde arbeider niet stilzwijgend terug actief zetten
+    return { ok: false, error: "Deze arbeider staat op inactief. Zet hem eerst weer actief bij Team en stuur dan de login opnieuw." };
+  pbAdmin("/rest/v1/profiles?id=eq." + userId, "patch", { role: "arbeider", active: true, name: naam, portaal_zichtbaar: false });
+  const tekst = "Beste " + naam + ",\n\nBROS geeft je toegang tot het werkportaal. Daar vind je je taken met de planning, het werfadres en de gegevens van de klant. Je bevestigt er je uren en je laadt er de kastickets op van werfmateriaal dat je aankocht.\n\nKies je wachtwoord via deze link:\n" + link + "\n\nDaarna log je altijd in op " + url + " met je e-mailadres en wachtwoord (zet de pagina gerust op het beginscherm van je gsm).\nDe link hierboven is beperkt geldig; is hij vervallen, klik dan op het portaal op \"Wachtwoord vergeten\".\n\n" + wie.name + " — BROS";
+  const html = "<div style=\"font-family:Helvetica,Arial,sans-serif;font-size:15px;line-height:1.5;color:#1B1E1C\"><p>Beste " + H(naam) + ",</p><p>BROS geeft je toegang tot het <b>werkportaal</b>. Daar vind je je taken met de planning, het werfadres en de gegevens van de klant. Je bevestigt er je uren en je laadt er de kastickets op van werfmateriaal dat je aankocht.</p>"
+    + "<p style=\"margin:24px 0\"><a href=\"" + link + "\" style=\"background:#1B1E1C;color:#fff;text-decoration:none;padding:12px 20px;border-radius:8px;font-weight:600;display:inline-block\">Kies je wachtwoord</a></p>"
+    + "<p>Daarna log je altijd in op <a href=\"" + url + "\">" + url + "</a> met je e-mailadres en wachtwoord. Zet de pagina gerust op het beginscherm van je gsm.<br><span style=\"color:#767D78;font-size:13px\">De knop hierboven is beperkt geldig; is hij vervallen, klik dan op het portaal op \"Wachtwoord vergeten\".</span></p><p>" + H(wie.name) + " — BROS</p></div>";
+  portaalMail(email, "Toegang tot het BROS-werkportaal", tekst, html);
+  return { ok: true, user_id: userId, bestaand: bestaand };
+}
+/** bestand uit een privé opslag (service key) */
+function pbOpslag(bucket, pad) {
+  const headers = { apikey: PORTAAL.SERVICE_KEY };
+  if (PORTAAL.SERVICE_KEY.indexOf("sb_") !== 0) headers.Authorization = "Bearer " + PORTAAL.SERVICE_KEY;
+  const r = UrlFetchApp.fetch(YUKI.PLANBORD_URL + "/storage/v1/object/" + bucket + "/" + String(pad).split("/").map(encodeURIComponent).join("/"), { method: "get", headers: headers, muteHttpExceptions: true });
+  if (r.getResponseCode() >= 300) throw new Error("Opslag " + r.getResponseCode() + " voor " + pad);
+  return r.getBlob();
+}
+function kasticketMail(body) {
+  caller(body.token, true);
+  return kasticketsMailen({ id: uuid(body.id) });
+}
+function kasticketsMailen(opt) {
+  opt = opt || {};
+  let ks; try { ks = pbAdmin("/rest/v1/kastickets?status=eq.goedgekeurd&gemaild_op=is.null" + (opt.id ? "&id=eq." + opt.id : "") + "&select=*&order=created_at.asc&limit=20", "get") || []; }
+  catch (e) { return { ok: true, naar: [], overgeslagen: "script 071 ontbreekt" }; }
+  const profs = pbIn("/rest/v1/profiles?", "id", ks.map(k => k.user_id).concat(ks.map(k => k.beoordeeld_door)), "&select=id,name");
+  const projs = pbIn("/rest/v1/projecten?", "id", ks.map(k => k.project_id), "&select=id,nummer,klant,naam");
+  const naar = yukiInbox(); const gemaild = [];
+  const eur = (n) => "€ " + Number(n || 0).toLocaleString("nl-BE", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  ks.forEach(k => { try {
+    if (!eenmalig("kt:" + k.id, 600) || !mailRuimte(1)) return;
+    const wie = (profs.find(x => x.id === k.user_id) || {}).name || "arbeider"; const ok = (profs.find(x => x.id === k.beoordeeld_door) || {}).name || "BROS";
+    const p = projs.find(x => x.id === k.project_id); const proj = p ? [p.nummer, p.klant, p.naam && p.naam !== p.klant ? p.naam : ""].filter(Boolean).join(" · ") : "algemeen (geen project)";
+    const betaald = k.betaald === "prive" ? "Privé betaald door " + wie + " — terug te betalen aan " + wie : "Betaald met de kaart van BROS";
+    const blobs = (k.fotos || []).map((f, i) => pbOpslag("kastickets", f.path).setName("kasticket-" + k.datum + (k.fotos.length > 1 ? "-" + (i + 1) : "") + ".jpg"));
+    if (!blobs.length) throw new Error("geen foto");
+    const tekst = "Kasticket — aankoop werfmateriaal\n\nDatum: " + nsDatum(k.datum) + "\nWinkel: " + (k.winkel || "—") + "\nBedrag (incl. btw): " + eur(k.bedrag) + "\nProject: " + proj
+      + (k.omschrijving ? "\nOmschrijving: " + k.omschrijving : "") + "\n\n" + betaald + "\nIngediend door " + wie + ", goedgekeurd door " + ok + ".\n\nBROS Planbord";
+    GmailApp.sendEmail(naar, "Kasticket " + (k.winkel ? k.winkel + " " : "") + nsDatum(k.datum) + " · " + eur(k.bedrag) + (p && p.nummer ? " · project " + p.nummer : "") + (k.betaald === "prive" ? " · privé betaald" : " · kaart BROS"), tekst, { attachments: blobs, name: "BROS Planbord" });
+    pbAdmin("/rest/v1/kastickets?id=eq." + k.id, "patch", { gemaild_op: new Date().toISOString(), gemaild_naar: naar });
+    gemaild.push(k.id);
+  } catch (e) { Logger.log("Kasticket " + k.id + ": " + e); } });
+  return { ok: true, naar: gemaild.length ? [naar] : [], aantal: gemaild.length };
+}
+/* =====================================================================
    Naservice (script 069, v1.77)
    - naserviceMeldingen: mails over naservicepunten (klant, aannemer, BROS) — per punt en per ontvanger gebundeld.
      Elk uur (documentenDigest, tussen 7 en 21 u) en meteen na een melding uit een portaal (actie "naservicemail").
@@ -607,7 +684,7 @@ function naserviceMail(body) {
   if (!quotum("nsmail:" + wie.id, 40, 3600)) return { ok: false, error: "Te veel meldingen in korte tijd." };
   const id = uuid(body.id);
   // enkel een punt dat deze login zelf ziet (klant/aannemer via de eigen views, het team via de tabel)
-  const view = wie.role === "klant" ? "klant_naservice_punten" : wie.role === "aannemer" ? "aan_naservice_punten" : "naservice_punten";
+  const view = wie.role === "klant" ? "klant_naservice_punten" : wie.role === "aannemer" ? "aan_naservice_punten" : wie.role === "arbeider" ? "arb_naservice_punten" : "naservice_punten";
   const rij = (pbReq("/rest/v1/" + view + "?id=eq." + id + "&select=id", "get", null, body.token) || [])[0];
   if (!rij) return { ok: false, error: "Niet gevonden." };
   return naserviceMeldingen({ punt: id, direct: true });
@@ -625,7 +702,7 @@ function naserviceMeldingen(opt) {
   const projecten = pbIn("/rest/v1/projecten?", "id", projIds, "&select=id,nummer,klant,naam,adres,gemeente,lead,voorlopig_opgeleverd_op,oplevering_termijn_maanden");
   const pcs = pbIn("/rest/v1/project_contacten?", "project_id", projIds, "&select=project_id,contact_id,rol");
   const contacten = pbIn("/rest/v1/contacten?", "id", [...new Set(pcs.map(x => x.contact_id).concat(punten.map(n => n.contact_id)).filter(Boolean))], "&select=id,naam,contactpersoon,email,user_id,actief");
-  const leads = pbIn("/rest/v1/profiles?", "id", projecten.map(p => p.lead), "&select=id,name,email");
+  const leads = pbIn("/rest/v1/profiles?", "id", projecten.map(p => p.lead).concat(punten.map(n => n.arbeider_id)), "&select=id,name,email");
   const planbord = PORTAAL.URL.replace(/klant\/?$/, "");
   const naar = [], gemeld = {};   // gebeurtenis-id → [adressen]
   // per project + punt + ontvanger bundelen
@@ -634,15 +711,16 @@ function naserviceMeldingen(opt) {
   ev.forEach(e => {
     const p = projecten.find(x => x.id === e.project_id); if (!p) return; const n = e.punt_id ? punten.find(x => x.id === e.punt_id) : null; if (e.punt_id && !n) return;
     const klanten = pcs.filter(x => x.project_id === p.id && (x.rol === "bouwheer" || x.rol === "contactpersoon")).map(x => contacten.find(c => c.id === x.contact_id)).filter(c => c && c.actief !== false && c.email);
-    const aan = n && n.contact_id ? contacten.find(c => c.id === n.contact_id) : null;
+    const arb = n && n.arbeider_id ? leads.find(x => x.id === n.arbeider_id) : null;   // 1.80: of een arbeider van BROS
+    const aan = n && n.contact_id ? contacten.find(c => c.id === n.contact_id) : arb ? { naam: arb.name, email: arb.email, arbeider: true } : null;
     const lead = leads.find(x => x.id === p.lead); const bros = (lead && lead.email) || YUKI.REPORT_TO;
     const klantZiet = e.zichtbaar_klant && (!n || n.klant_zichtbaar);
     if (e.door_rol !== "klant" && klantZiet && ["ontvangen", "aanvaard", "geweigerd", "toegewezen", "ingepland", "opgelost", "afgesloten", "heropend", "bericht", "voorlopig"].indexOf(e.soort) >= 0)
       klanten.forEach(c => voeg("klant", String(c.email).trim(), c.contactpersoon || c.naam, e));
     if (e.door_rol === "klant" && e.soort === "ontvangen") klanten.forEach(c => voeg("klant", String(c.email).trim(), c.contactpersoon || c.naam, e));   // ontvangstbevestiging
-    if (aan && aan.email && e.zichtbaar_aannemer && e.door_rol !== "aannemer" && ["toegewezen", "heropend", "bericht", "afgesloten"].indexOf(e.soort) >= 0 && (e.soort !== "bericht" || e.door_rol === "bros"))
-      voeg("aannemer", String(aan.email).trim(), aan.contactpersoon || aan.naam, e);
-    if (e.door_rol === "klant" || e.door_rol === "aannemer") voeg("bros", bros, lead ? lead.name : "BROS", e);
+    if (aan && aan.email && e.zichtbaar_aannemer && e.door_rol !== "aannemer" && e.door_rol !== "arbeider" && ["toegewezen", "heropend", "bericht", "afgesloten"].indexOf(e.soort) >= 0 && (e.soort !== "bericht" || e.door_rol === "bros"))
+      voeg(aan.arbeider ? "arbeider" : "aannemer", String(aan.email).trim(), aan.contactpersoon || aan.naam, e);
+    if (e.door_rol === "klant" || e.door_rol === "aannemer" || e.door_rol === "arbeider") voeg("bros", bros, lead ? lead.name : "BROS", e);
     gemeld[e.id] = gemeld[e.id] || [];
   });
   const lijn = (e) => {
@@ -656,13 +734,13 @@ function naserviceMeldingen(opt) {
       const p = projecten.find(x => x.id === b.project_id); const n = b.punt_id ? punten.find(x => x.id === b.punt_id) : null;
       const proj = (p.klant || "") + (p.naam && p.naam !== p.klant ? " · " + p.naam : "");
       const code = n ? "NS-" + ("00" + n.nr).slice(-3) : "";
-      const url = b.wieSoort === "klant" ? PORTAAL.URL : b.wieSoort === "aannemer" ? PORTAAL.URL_AANNEMER : planbord;
-      const knop = b.wieSoort === "klant" ? "Bekijk het in je klantenportaal" : b.wieSoort === "aannemer" ? "Naar het aannemersportaal" : "Openen in het Planbord";
+      const url = b.wieSoort === "klant" ? PORTAAL.URL : b.wieSoort === "aannemer" ? PORTAAL.URL_AANNEMER : b.wieSoort === "arbeider" ? urlArbeider() : planbord;
+      const knop = b.wieSoort === "klant" ? "Bekijk het in je klantenportaal" : b.wieSoort === "aannemer" ? "Naar het aannemersportaal" : b.wieSoort === "arbeider" ? "Naar het werkportaal" : "Openen in het Planbord";
       const ls = b.ev.map(lijn); let intro;
       if (!n) intro = b.wieSoort === "klant" ? "Je woning is voorlopig opgeleverd. Vanaf nu loopt de naservice: zie je iets dat niet in orde is, meld het dan in je klantenportaal (tabblad Naservice) met een foto. Je volgt er ook elke stap van de opvolging. De definitieve oplevering volgt na " + p.oplevering_termijn_maanden + " maanden (" + nsDatum(nsPlusMaanden(String(p.voorlopig_opgeleverd_op), p.oplevering_termijn_maanden)) + ")." : "Nieuw bij " + proj + ".";
       else if (b.wieSoort === "klant") intro = b.ev.some(e => e.soort === "ontvangen") && b.ev.length === 1 ? "We hebben je melding goed ontvangen. BROS bekijkt ze en houdt je op de hoogte." : "Er is nieuws over je naservicepunt.";
-      else if (b.wieSoort === "aannemer") intro = b.ev.some(e => e.soort === "toegewezen") ? "BROS vraagt je dit naservicepunt op te lossen. Plan een datum in het portaal en meld het als opgelost (met een foto) zodra het klaar is." : "Er is nieuws over een naservicepunt dat aan jou is toegewezen.";
-      else intro = (b.ev[0].door_rol === "klant" ? "De klant" : "De aannemer") + " heeft gereageerd op een naservicepunt.";
+      else if (b.wieSoort === "aannemer" || b.wieSoort === "arbeider") intro = b.ev.some(e => e.soort === "toegewezen") ? "BROS vraagt je dit naservicepunt op te lossen. Plan een datum in het portaal en meld het als opgelost (met een foto) zodra het klaar is." : "Er is nieuws over een naservicepunt dat aan jou is toegewezen.";
+      else intro = (b.ev[0].door_rol === "klant" ? "De klant" : b.ev[0].door_rol === "arbeider" ? (b.ev[0].door_naam || "De arbeider") : "De aannemer") + " heeft gereageerd op een naservicepunt.";
       const titel = n ? code + " · " + n.titel : "Naservice";
       const html = "<div style=\"font-family:Helvetica,Arial,sans-serif;font-size:15px;line-height:1.5;color:#1B1E1C;max-width:640px\"><p>Beste " + H(b.naam || "") + ",</p><p>" + H(intro) + "</p>"
         + (n ? "<div style=\"border:1px solid #E2E0D8;border-radius:10px;padding:12px 16px;margin:16px 0\"><div style=\"font-size:12px;color:#767D78\">" + H(proj) + "</div><div style=\"font-weight:700;font-size:16px\">" + H(titel) + "</div>"
@@ -1452,7 +1530,7 @@ function voorstelMailAannemer(body) {
 function voorstelMail(v, aannemer) {
   const p = (pbAdmin("/rest/v1/projecten?id=eq." + v.project_id + "&select=nummer,klant,naam", "get") || [])[0] || {};
   const profs = pbAdmin("/rest/v1/profiles?select=id,name,email,role,active&active=eq.true", "get") || [];
-  const naar = profs.find(x => x.id === v.voorgestelde_user); const beheer = profs.filter(x => x.role === "beheer" && x.email);
+  const naar = profs.find(x => x.id === v.voorgestelde_user && x.role !== "arbeider"); const beheer = profs.filter(x => x.role === "beheer" && x.email);
   const to = naar && naar.email ? naar.email : (beheer[0] ? beheer[0].email : "");
   if (!to) return { ok: false, error: "Geen e-mailadres voor de verantwoordelijke." };
   const cc = beheer.map(x => x.email).filter(e => e && e !== to).join(",");
@@ -1720,8 +1798,8 @@ const BACKUP_TABELLEN = ["profiles", "tarieven", "fasen", "standaardtaken", "pro
   "taak_voorstellen", "assistent_gesprekken", "assistent_berichten", "prijsaanvragen", "prijsaanvraag_regels", "prijsvragen", "prijsvraag_gunningen", "tekenplannen", "plan_objecten", "plan_versies", "plan_symbolen",
   "aannemer_meetstaten", "aannemer_meetstaat_posten", "keuzes", "keuze_opties", "meerwerk_aanvragen", "werf_fotos", "werf_updates", "woningdossier",
   "aannemer_facturen", "aannemer_hulp", "betaalherinneringen", "fin_plan", "fin_vaste_kosten", "fin_instellingen",
-  "vergaderingen", "verwerkingen", "vergadering_uitvoer", "vergadering_punten", "vergadering_feedback", "verwerker_status", "ms_raming", "document_aannemers", "goedkeuring_aannemers", "naservice_punten", "naservice_gebeurtenissen"];   // 1.49 (script 047), 1.50 (048), 1.52 (049), 1.54 (051), 1.55 (052), 1.56 (053)
-const BACKUP_OPTIONEEL = ["aannemer_facturen", "aannemer_hulp", "betaalherinneringen", "fin_plan", "fin_vaste_kosten", "fin_instellingen", "vergaderingen", "verwerkingen", "vergadering_uitvoer", "vergadering_punten", "vergadering_feedback", "verwerker_status", "ms_raming", "document_aannemers", "goedkeuring_aannemers", "naservice_punten", "naservice_gebeurtenissen"];   // bestaan pas na script 047/049: ontbreken is dan geen back-upfout
+  "vergaderingen", "verwerkingen", "vergadering_uitvoer", "vergadering_punten", "vergadering_feedback", "verwerker_status", "ms_raming", "document_aannemers", "goedkeuring_aannemers", "naservice_punten", "naservice_gebeurtenissen", "project_arbeiders", "werk_uren", "kastickets"];   // 1.49 (script 047), 1.50 (048), 1.52 (049), 1.54 (051), 1.55 (052), 1.56 (053)
+const BACKUP_OPTIONEEL = ["aannemer_facturen", "aannemer_hulp", "betaalherinneringen", "fin_plan", "fin_vaste_kosten", "fin_instellingen", "vergaderingen", "verwerkingen", "vergadering_uitvoer", "vergadering_punten", "vergadering_feedback", "verwerker_status", "ms_raming", "document_aannemers", "goedkeuring_aannemers", "naservice_punten", "naservice_gebeurtenissen", "project_arbeiders", "werk_uren", "kastickets"];   // bestaan pas na script 047/049: ontbreken is dan geen back-upfout
 const BACKUP_ORDE = { fasen: "nr", loten: "nr", tarieven: "user_id", instellingen: "key", klant_timing: "project_id,fase_nr", prijsvraag_gunningen: "prijsvraag_id,post_id", meetstaat_prijzen: "post_id", plan_symbolen: "code", verwerker_status: "naam", document_aannemers: "document_id,contact_id" };
 function onderhoud(volledig) {
   const cache = CacheService.getScriptCache();
@@ -1815,6 +1893,7 @@ function documentenDigest() {
   try { documentenDigestAannemers(); } catch (e) { Logger.log("Documenten per aannemer melden: " + e); }   // 1.56 (script 053)
   try { naserviceOpleveringen(); } catch (e) { Logger.log("Definitieve opleveringen: " + e); }   // 1.77 (script 069)
   try { naserviceMeldingen(); } catch (e) { Logger.log("Naservice melden: " + e); }   // 1.77 (script 069)
+  try { kasticketsMailen(); } catch (e) { Logger.log("Kastickets naar Yuki: " + e); }   // 1.80 (script 071): vangnet
   const docs = pbAdmin("/rest/v1/documenten?or=(gemeld_klant.eq.false,gemeld_aannemers.eq.false)&select=id,project_id,naam,pad,url,gedeeld,gedeeld_aannemers,gedeeld_op,gedeeld_aannemers_op,gemeld_klant,gemeld_aannemers&limit=500", "get") || [];
   if (!docs.length) { Logger.log("Niets te melden."); return; }
   const grens = Date.now() - DIGEST.WACHT_MIN * 60000; let mails = 0;
