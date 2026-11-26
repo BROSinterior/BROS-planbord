@@ -770,7 +770,7 @@ function tkPapierTeken(pen, b, P, kp, opt = {}) {   // P(px, py): papier-mm (lin
   const rect = (x, y, w, h, o) => pen.poly([...P(x, y), ...P(x + w, y), ...P(x + w, y + h), ...P(x, y + h)], { closed: true, ...o });
   const tekst = (x, y, s, h, o = {}) => { const [X, Y] = P(x, y); pen.text(X, Y, s, { h: h * kp, ...o }); };
   const m = 16 * f, tw = 50 * f, th = 20 * f;
-  // titelblok (stijl Hens Didier)
+  // titelblok (BROS-huisstijl)
   rect(m, m, tw, th, { fill: "#FFFFFF", kleur: "#000000", lw: 0.25 });
   const adres = [p.adres, [p.postcode, p.gemeente].filter(Boolean).join(" ")].filter(Boolean).join(" - ");
   const regels = [[String(p.klant || "").toUpperCase(), 3.3, true], [adres, 2.5], [b.soort || "Grondplan", 2.5], ["Schaal 1/" + tkN(), 2.5]].filter(r => r[0]);

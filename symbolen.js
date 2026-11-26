@@ -1,10 +1,10 @@
 /* =====================================================================
    BROS Planbord — symbolenbibliotheek (tekenmodule)
-   Bron: de legende elektriciteit uit de Vectorworks-export 011026_UV_Hens.dwg (01/10/2026) — die symbolen
+   Bron: de legende elektriciteit uit de Vectorworks-export 011026_UV_<project>.dwg (01/10/2026) — die symbolen
    hebben bron: "dwg" en zijn 1-op-1 overgenomen (wereld-mm / 50). TL-lamp, gastoevoer, vloerstopcontact en de
    sanitair-/HVAC-symbolen zijn nagetekend (in de dwg onvolledig of niet aanwezig).
    v1.32: bij de (richtbare) spot is de volle cirkel uit de dwg-arcering vervangen door de twee rode wiggen
-   (boven en onder) zoals op de plannen en in de legende van Hens Didier.
+   (boven en onder) zoals op de plannen en in de BROS-legende.
 
    Elk symbool is een lijst tekeninstructies in papier-mm (op afdruk), y naar boven,
    met de oorsprong op het invoegpunt (voor wandsymbolen: op de wand, symbool naar de ruimte toe).

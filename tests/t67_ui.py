@@ -24,6 +24,7 @@ YP = pg("insert into yuki_facturen (factuurnummer, datum, klant, totaal_incl, re
 V3 = "eeeeeeee-0000-0000-0000-000000000003"
 pg("insert into vorderingen (id, project_id, nr, soort, omschrijving, datum, status) values (%s,%s,3,'vordering','Vordering 3','2026-11-10','opgemaakt')", (V3, P), f=None)
 pg("insert into vordering_regels (vordering_id, lot, pct) values (%s,1,0.2)", (V3,), f=None)
+pg("update vorderingen set created_at='2026-11-10'::date where id=%s", (V3,), f=None)   # vaste datum: anders wordt het na 14 dagen "later gemaakt" i.p.v. "zeker"
 Y1 = pg("insert into yuki_facturen (factuurnummer, datum, klant, totaal_incl, resultaat, reden, voorstel_project, pdf_drive_id) values ('2026-031','2026-11-10','Delta Daan',178.08,'niet_gevonden','',%s,'drvY1') returning id::text", (P,))[0]
 # gekoppeld, pdf wacht: project zonder Drive-map
 V9 = "eeeeeeee-0000-0000-0000-000000000009"

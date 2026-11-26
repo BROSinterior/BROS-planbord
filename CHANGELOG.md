@@ -2,6 +2,15 @@
 
 De nieuwste versie staat bovenaan. (Vanaf 1.48 houdt `version.json` enkel de laatste versie bij; het Planbord vraagt dat bestand elke 5 minuten op.)
 
+## 1.81.0 — 2026-11-26 (databasescript 072, verwerkingscomputer bijwerken, pushen)
+
+**Grondplannen per verdieping in de A3-presentatie.**
+- Bij Project › Ontwerp › Renders staat een nieuw blok **Grondplannen per verdieping**. Je laadt per verdieping één plan op (kelder, gelijkvloers, 1e verdieping …). Een pdf blijft scherp (vector, de eerste pagina wordt gebruikt); PNG of JPEG kan ook. Een nieuw plan voor dezelfde verdieping vervangt het vorige.
+- In het venster **A3-presentatie** staat de optie "Grondplannen per verdieping opnemen" standaard aan zodra er plannen zijn. De presentatie volgt dan per verdieping (-1, 0, +1 …, zolder) deze volgorde: eerst het grondplan, dan de stalenborden, dan de renders van die verdieping. De voorpagina blijft vooraan, beelden zonder verdieping komen achteraan.
+- De verdieping van een render komt van zijn ruimte (ruimte-instellingen › Verdieping). Ruimtes zonder verdieping worden onder het blok vermeld.
+- De grondplanpagina is wit, met de naam van de verdieping bovenaan in de typografie van de voorpagina.
+- **Klantgegevens uit de publieke repository verwijderd:** de lijst met klantnamen in `sql/005_import_drive.sql` (de import is al gebeurd) en voorbeeldnamen in uitleg en placeholders.
+
 ## 1.80.0 — 2026-11-23 (databasescript 071, nieuw drive/Code.gs online zetten, pushen)
 
 **Arbeiders met een eigen werkportaal (`arbeider/`).**
@@ -234,7 +243,7 @@ Plannen omzetten: op de verwerkingscomputer mislukte elk plan met "AttributeErro
 
 ## 1.57.1 — 2026-10-23 (geen databasescript)
 
-Werf: een vaststelling aan een lot koppelen lukte niet bij projecten waarvan de meetstaat (nog) niet in het Planbord staat, zoals Hens Didier. De keuzelijst Lot toonde enkel de loten uit de meetstaat van het project — zonder meetstaat bleef ze leeg, en in de werfmodus verdween het veld zelfs. Nu staan eerst de loten uit de meetstaat en daaronder alle andere loten, in het Planbord en in de werfmodus. In de werfmodus wist een bewerking ook niet langer een bestaand lot als het veld niet getoond wordt. De werfmodus op de smartphone haalt de nieuwe versie zelf op (eventueel één keer de app sluiten en opnieuw openen).
+Werf: een vaststelling aan een lot koppelen lukte niet bij projecten waarvan de meetstaat (nog) niet in het Planbord staat. De keuzelijst Lot toonde enkel de loten uit de meetstaat van het project — zonder meetstaat bleef ze leeg, en in de werfmodus verdween het veld zelfs. Nu staan eerst de loten uit de meetstaat en daaronder alle andere loten, in het Planbord en in de werfmodus. In de werfmodus wist een bewerking ook niet langer een bestaand lot als het veld niet getoond wordt. De werfmodus op de smartphone haalt de nieuwe versie zelf op (eventueel één keer de app sluiten en opnieuw openen).
 
 ## 1.57.0 — 2026-10-23 (script 054 + nieuw drive/Code.gs + verwerker/ opnieuw installeren op de Mac mini)
 
@@ -354,7 +363,7 @@ Agenda-toestemming (nieuw drive/Code.gs): het Drive-script zet afspraken nu uitd
 
 - (1.32.1): Tekenmodule: slimme hulplijnen zoals de smart points van Vectorworks — beweeg over een grijppunt (symbool, eindpunt of middelpunt van een lijn of muur) en je vangt daarna horizontaal of verticaal in lijn ermee (roze stippellijn), ook op het kruispunt van twee hulplijnen; werkt bij plaatsen, tekenen, grepen én verplaatsen (⌥ = uit, bij slepen ⌘ = uit). Nieuw vangpunt: middelpunten. In Safari: ⌃M voor verplaatsen met X/Y (⌘M minimaliseert het venster).
 
-- (1.32.0): Tekenmodule fase 2 — technieken intekenen op het tabblad Plannen: symbolen uit de BROS-legende plaatsen (klik, of klik en sleep om te draaien; wandsymbolen vangen op de muren van een dxf) met kring, hoogte (H=… als ze afwijkt van de standaard) en label; tekst en tekst met pijl; leidingen KW/WW/afvoer met diameter, LED-strips en wachtbuizen met lengte; schakelverbindingen; maatlijnen. Selecteren, verplaatsen, kopiëren, roteren, spiegelen en ongedaan maken met de sneltoetsen van Vectorworks (X, 1, 2, 3, 5, N, ⌥1, ⌥=, ⇧M, ⌘D, ⌘M, ⌘L, ⌘Z/⌘Y, Tab voor lengte en hoek …; ? toont de lijst). Alles wordt per wijziging bewaard en collega's die hetzelfde plan open hebben, zien de wijzigingen meteen. Bladen Technieken / ELEK / HVAC (combinatie van lagen) met titelblok, legende en hoogteregel in de stijl van Hens Didier, als vectorpdf (A0–A4, ook in Drive › Plannen/PDF). Geen nieuw sql-script nodig. Nieuw drive/Code.gs aanbevolen (pdf's met dezelfde naam krijgen nu een correct volgnummer).
+- (1.32.0): Tekenmodule fase 2 — technieken intekenen op het tabblad Plannen: symbolen uit de BROS-legende plaatsen (klik, of klik en sleep om te draaien; wandsymbolen vangen op de muren van een dxf) met kring, hoogte (H=… als ze afwijkt van de standaard) en label; tekst en tekst met pijl; leidingen KW/WW/afvoer met diameter, LED-strips en wachtbuizen met lengte; schakelverbindingen; maatlijnen. Selecteren, verplaatsen, kopiëren, roteren, spiegelen en ongedaan maken met de sneltoetsen van Vectorworks (X, 1, 2, 3, 5, N, ⌥1, ⌥=, ⇧M, ⌘D, ⌘M, ⌘L, ⌘Z/⌘Y, Tab voor lengte en hoek …; ? toont de lijst). Alles wordt per wijziging bewaard en collega's die hetzelfde plan open hebben, zien de wijzigingen meteen. Bladen Technieken / ELEK / HVAC (combinatie van lagen) met titelblok, legende en hoogteregel in de BROS-huisstijl van de plannen, als vectorpdf (A0–A4, ook in Drive › Plannen/PDF). Geen nieuw sql-script nodig. Nieuw drive/Code.gs aanbevolen (pdf's met dezelfde naam krijgen nu een correct volgnummer).
 
 - (1.31.2): Tekenmodule opnieuw ingeschakeld: het tabblad Plannen op de projectfiche (script 030) was bij de vorige updates weer weggevallen. Pdf's groter dan 24 MB worden bewaard zonder origineel (limiet van de opslag sinds script 031).
 
@@ -364,7 +373,7 @@ Agenda-toestemming (nieuw drive/Code.gs): het Drive-script zet afspraken nu uitd
 
 - (1.30.0): Beveiliging (script 031 + nieuw drive/Code.gs + Edge Function): portaalviews zijn alleen-lezen en niets is nog bereikbaar zonder login; nieuwe accounts kiezen hun rol niet meer zelf (rol en contactkoppeling enkel via de portaaluitnodiging); controle op foto's van aannemers en op de werf-opslag; offerteprijzen van aannemers enkel voor beheer; uren enkel eigen uren (beheer: alles); profielkleur en -foto gecontroleerd. Drive-script: alle namen en opmerkingen in mails ge-escaped, limieten tegen mailbommen, 'wachtwoord vergeten' verraadt niet meer wie een account heeft, mappen kunnen niet publiek gedeeld worden, Yuki-mails enkel van yukiworks en nooit meer koppelen bij een afwijkend bedrag, geen technische foutmeldingen naar buiten. Assistent: max. 5 vragen per minuut en 60 per dag per klant, toont enkel BROS-teamleden. App: links en afbeeldingen uit de database enkel https, pdf-plannen zonder eval, CSV-export beschermd tegen formules, uitloggen ruimt lokale gegevens op (ook werfmodus), niet in een vreemd frame te laden.
 
-- (1.29.0): Snel zoeken: druk ⌘K (Mac) of Ctrl+K (of / , of de knop Zoeken in de kopbalk) en typ — projecten, taken, contacten, verslagen, werfpunten, documenten, meetstaatposten en acties in één lijst. 'appel fact' springt rechtstreeks naar Facturatie van Appelmans; bij een project staan knoppen naar elk tabblad; een contact bel of mail je meteen; een gsm-nummer vind je in elke schrijfwijze; een meetstaatpost opent de meetstaat en licht de rij op. Recent gekozen items staan bovenaan.
+- (1.29.0): Snel zoeken: druk ⌘K (Mac) of Ctrl+K (of / , of de knop Zoeken in de kopbalk) en typ — projecten, taken, contacten, verslagen, werfpunten, documenten, meetstaatposten en acties in één lijst. 'delta fact' springt rechtstreeks naar Facturatie van Delta Daan; bij een project staan knoppen naar elk tabblad; een contact bel of mail je meteen; een gsm-nummer vind je in elke schrijfwijze; een meetstaatpost opent de meetstaat en licht de rij op. Recent gekozen items staan bovenaan.
 
 - (1.28.0): Aannemersportaal (script 029): nieuw tabblad 'Meetstaat' met de posten van de loten waaraan de aannemer gekoppeld is — hoeveelheden en eenheden, zonder prijzen — en een knop 'Pdf downloaden' om door te sturen naar zijn eigen onderaannemers: keuze van loten, lege kolommen eenheidsprijs/totaal met velden voor firma, datum en handtekening, per ruimte groeperen, met of zonder naam en adres van de klant, en een eigen bericht bovenaan.
 

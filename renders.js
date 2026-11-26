@@ -89,6 +89,7 @@ function vRenders(p) {
   </div>
   ${rdSbOk() ? rdStalenPaneel(p) : ""}
   ${rdEigenPaneel(p)}
+  ${typeof rdGpPaneel === "function" ? rdGpPaneel(p) : ""}
   <div class="grid two rd-onder">${rdSfeerPaneel(p)}${rdAfsprakenPaneel(p)}</div>
   ${rdPresentatiesPaneel(p)}`;
 }
@@ -680,6 +681,7 @@ function vRendersStd(p) {
   ${RD.filter === "nakijken" ? rdNakijken(p, onzeker, los) : zicht.map(r => rdRuimteSectie(p, r)).join("")}
   ${!RD.filter && los.length ? rdLosPaneel(p, los) : ""}
   ${RD.filter === "nakijken" ? "" : rdEigenPaneel(p)}
+  ${RD.filter === "nakijken" || typeof rdGpPaneel !== "function" ? "" : rdGpPaneel(p)}
   <div class="grid two rd-onder">${rdSfeerPaneel(p)}${rdAfsprakenPaneel(p)}</div>
   ${rdPresentatiesPaneel(p)}`;
 }
@@ -929,7 +931,7 @@ function rdPresStdHtml(pid) {
 function rdPresentatiesPaneel(p) {
   const l = rdPresentaties(p.id); if (!l.length) return "";
   const st = { wachtrij: ["In wachtrij", "st-lopend"], bezig: ["Wordt opgemaakt", "st-lopend"], klaar: ["Klaar", "st-afgerond"], mislukt: ["Mislukt", "late"] };
-  return `<div class="panel" style="margin-top:16px"><div class="panel-head"><h3>A3-presentaties</h3></div><div class="tw"><table class="t"><tbody>${l.map(r => { const [lb, c] = st[r.status] || [r.status, ""]; return `<tr><td><b>${esc(r.klant)}</b> <small class="muted">· Ontwerp ${esc(r.versie)} · ${esc(fmtLong(r.datum))} · ${r.liggend ? "liggend" : "staand"} · ${(r.render_ids || []).length} beelden${r.stalenborden ? ` + ${(r.stalenbord_ids || []).length} stalenbord${(r.stalenbord_ids || []).length === 1 ? "" : "en"}` : ""}${r.paginas ? ` · ${r.paginas} p.` : ""}</small>${r.fout ? `<div class="${r.status === "mislukt" ? "rd-fout" : "muted"}" style="font-size:12px">${esc(r.fout)}</div>` : ""}</td>
+  return `<div class="panel" style="margin-top:16px"><div class="panel-head"><h3>A3-presentaties</h3></div><div class="tw"><table class="t"><tbody>${l.map(r => { const [lb, c] = st[r.status] || [r.status, ""]; return `<tr><td><b>${esc(r.klant)}</b> <small class="muted">· Ontwerp ${esc(r.versie)} · ${esc(fmtLong(r.datum))} · ${r.liggend ? "liggend" : "staand"} · ${(r.render_ids || []).length} beelden${r.stalenborden ? ` + ${(r.stalenbord_ids || []).length} stalenbord${(r.stalenbord_ids || []).length === 1 ? "" : "en"}` : ""}${r.grondplannen ? ` + ${(r.grondplan_ids || []).length} grondplan${(r.grondplan_ids || []).length === 1 ? "" : "nen"}` : ""}${r.paginas ? ` · ${r.paginas} p.` : ""}</small>${r.status === "wachtrij" && (r.grondplan_ids || []).length && typeof vgVerwerker === "function" && vgVerwerker().bekend && !((vgVerwerker().r || {}).info || {}).grondplannen ? `<div class="rd-fout" style="font-size:12px">Wacht op de verwerkingscomputer: die kent de grondplannen nog niet. Voer verwerker/installeer.sh opnieuw uit op de Mac mini.</div>` : ""}${r.fout ?`<div class="${r.status === "mislukt" ? "rd-fout" : "muted"}" style="font-size:12px">${esc(r.fout)}</div>` : ""}</td>
     <td><span class="pill ${c}">${esc(lb)}</span></td><td class="r"><div class="actions" style="justify-content:flex-end">${r.status === "klaar" && r.pad ? `<button class="btn sm" data-rd-act="pres-dl" data-id="${r.id}">Pdf</button>` : ""}${r.drive && r.drive.url ? `<a class="btn sm" href="${esc(safeUrl(r.drive.url))}" target="_blank" rel="noopener">Drive ↗</a>` : ""}${r.status === "mislukt" ? `<button class="btn sm" data-rd-act="pres-opnieuw" data-id="${r.id}">Opnieuw</button>` : ""}${r.status !== "bezig" ? `<button class="btn ghost sm danger" data-rd-act="pres-weg" data-id="${r.id}" aria-label="Verwijderen">✕</button>` : ""}</div></td></tr>`; }).join("")}</tbody></table></div></div>`;
 }
 function rdPresForm(pid) {
@@ -951,6 +953,7 @@ function rdPresForm(pid) {
       <div class="rd-pres" id="rp_eigen">${rdPresEigenHtml(pid)}</div>
       <div class="rd-eg-op"><label class="btn sm">+ Beelden toevoegen<input type="file" accept="image/*" multiple hidden data-rd-pres-eigen="${pid}"></label>${rdEigenRuimteVeld(pid, "rp_er", "")}<small class="muted" id="rp_es">Ze worden meteen aangevinkt en achteraan toegevoegd.</small></div></div>` : ""}
     ${rdSbOk() ? `<div class="field span2"><label class="sw-row"><input type="checkbox" class="sw" name="stalen" value="1" ${vorige && vorige.stalenborden ? "checked" : ""}><span><b>Stalenborden per ruimte opnemen</b><small class="muted" style="display:block">Per ruimte eerst het gekozen stalenbord, dan de gekozen beelden van die ruimte. De cover blijft hetzelfde. Er wordt niets gegenereerd.</small><small id="rp_sb" style="display:block;margin-top:4px">${rdPresStalen(pid)}</small></span></label></div>` : ""}
+    ${rdGpOk() ? `<div class="field span2"><label class="sw-row"><input type="checkbox" class="sw" name="grondplannen" value="1" ${rdGrondplannen(pid).length ? "checked" : ""} ${rdGrondplannen(pid).length ? "" : "disabled"}><span><b>Grondplannen per verdieping opnemen</b><small class="muted" style="display:block">Per verdieping (-1, 0, +1 …): eerst het grondplan, dan de stalenborden, dan de renders van die verdieping. De verdieping komt van de ruimte van elk beeld.</small></span></label><div style="margin-top:4px">${rdPresGpHtml(pid)}</div></div>` : ""}
     <p class="muted span2" style="font-size:12px;margin:0">Geen betaalde generatie: de verwerkingscomputer zet de gekozen beelden (renders en eigen beelden) in de BROS-huisstijl (beige papier, logo, cover met drie stroken, klantnaam, ontwerpversie en datum). De pdf komt hier en in de projectmap › Renders/Presentaties.</p></div>`, {
     saveLabel: "Presentatie maken", wide: true,
     onSave: async (d) => {
@@ -958,7 +961,8 @@ function rdPresForm(pid) {
       if (!ids.length) { toast("Kies minstens één beeld."); return false; }
       const args = { p_project: pid, p_klant: String(d.klant || "").trim(), p_versie: String(d.versie || "").trim(), p_datum: d.datum, p_liggend: d.liggend === "1", p_render_ids: ids };
       if (rdSbOk()) args.p_stalenborden = !!d.stalen;   // script 056; zonder vinkje exact zoals vroeger
-      const { data, error } = await sb.rpc("render_presentatie_maak", args);
+      if (rdGpOk()) args.p_grondplannen = !!d.grondplannen;   // 1.81 (script 072)
+      const { data, error } = await sb.rpc(rdGpOk() ? "render_presentatie_nieuw" : "render_presentatie_maak", args);   // 1.81: met de optie grondplannen (script 072)
       if (error) { toast(error.message, 7000); return false; }
       S.render_presentaties[data.id] = data; toast("Presentatie in de wachtrij — de pdf verschijnt onderaan zodra ze klaar is.", 6000); render();
     },
@@ -1191,3 +1195,100 @@ document.addEventListener("change", (e) => {
   }
   if (el.dataset.rdPk && RD.pres) { const id = el.dataset.rdPk; RD.pres.volgorde = RD.pres.volgorde.filter(x => x !== id); if (el.checked) RD.pres.volgorde.push(id); rdPresNummers(); }
 });
+
+/* ---------- 1.81 (script 072): grondplannen per verdieping voor de A3-presentatie ----------
+   Per verdieping één plan (pdf blijft vector, of een afbeelding), bij het project — elke presentatie kan ze opnemen.
+   In de presentatie: per verdieping (-1, 0, +1 …) eerst het grondplan, dan de stalenborden, dan de renders van die verdieping.
+   De verdieping van een render komt van zijn ruimte (Ruimte-instellingen › Verdieping). */
+const rdGpOk = () => schemaV() >= 72;
+const RD_VERD = ["kelder", "gelijkvloers", "1e verdieping", "2e verdieping", "3e verdieping", "4e verdieping", "zolder"];
+function rdVerdRang(t) {
+  t = String(t || "").trim().toLowerCase(); if (!t) return 99;
+  const m = /^([+-]?)\s*(\d+)/.exec(t); if (m) return m[1] === "-" ? -Number(m[2]) : Number(m[2]);
+  if (/kelder|souterrain|ondergr|garage/.test(t)) return -1;
+  if (/gelijkvloers|benedenverdieping|begane|rez|gvl/.test(t)) return 0;
+  const w = [["eerste", 1], ["tweede", 2], ["derde", 3], ["vierde", 4]].find(([x]) => t.includes(x)); if (w) return w[1];
+  if (/zolder|dak|mezzanine/.test(t)) return 50;
+  return 60;
+}
+const rdGrondplannen = (pid) => rdBeelden(pid, "grondplan").slice().sort((a, b) => rdVerdRang(a.verdieping) - rdVerdRang(b.verdieping) || String(a.verdieping).localeCompare(String(b.verdieping)));
+const rdIsPdf = (b) => b && (b.mime === "application/pdf" || /\.pdf$/i.test(b.pad || ""));
+const rdGpTegel = (b) => rdIsPdf(b) ? `<div class="rd-img rd-gp-pdf"><span>PDF</span></div>` : rdImg(b);
+function rdGpPaneel(p) {
+  if (!rdGpOk()) return "";
+  const l = rdGrondplannen(p.id);
+  return `<div class="panel" style="margin-top:16px"><div class="panel-head"><div><h3>Grondplannen per verdieping${l.length ? ` <span class="cnt">${l.length}</span>` : ""}</h3><div class="muted" style="font-size:12px;margin-top:2px">Eén plan per verdieping (pdf of afbeelding). In de A3-presentatie komt per verdieping eerst het grondplan, dan de stalenborden en dan de renders van die verdieping. De verdieping van een render volgt uit zijn ruimte.</div></div>
+      <div class="actions"><button class="btn sm primary" type="button" data-rd-gp="nieuw" data-pid="${p.id}">+ Grondplan</button></div></div>
+    <div class="panel-body">${l.length ? `<div class="rd-eigen">${l.map(b => `<figure class="rd-eg">${rdGpTegel(b)}
+        <figcaption><b>${esc(b.verdieping || "?")}</b><small class="muted" title="${esc(b.naam || "")}">${esc(b.naam || "plan")}</small></figcaption>
+        <div class="rd-eg-k"><button class="btn ghost sm" type="button" data-rd-gp="nieuw" data-pid="${p.id}" data-verd="${esc(b.verdieping || "")}">Vervangen</button><button class="btn ghost sm" type="button" data-rd-gp="dl" data-id="${b.id}" aria-label="Downloaden">⤓</button><button class="btn ghost sm danger" type="button" data-rd-gp="weg" data-id="${b.id}" aria-label="Verwijderen">✕</button></div></figure>`).join("")}</div>`
+      : `<span class="muted">Nog geen grondplannen. Laad per verdieping het plan op (bv. kelder, gelijkvloers, 1e verdieping).</span>`}
+      ${l.length ? rdGpOntbreekt(p.id) : ""}</div></div>`;
+}
+/* ruimtes met renders zonder verdieping: die komen achteraan in de presentatie */
+function rdGpOntbreekt(pid) {
+  if (!rdStdOk()) return "";
+  const zonder = Object.values(S.render_ruimtes || {}).filter(r => r.project_id === pid && !String(r.verdieping || "").trim()).map(r => r.naam);
+  return zonder.length ? `<p class="muted" style="font-size:12px;margin:10px 0 0">Zonder verdieping (komen achteraan in de presentatie): ${zonder.map(esc).join(", ")} — vul de verdieping in bij de ruimte-instellingen.</p>` : "";
+}
+function rdGpForm(pid, verd) {
+  const bestaand = new Set(rdGrondplannen(pid).map(b => String(b.verdieping).toLowerCase()));
+  const uitRuimtes = Object.values(S.render_ruimtes || {}).filter(r => r.project_id === pid && String(r.verdieping || "").trim()).map(r => r.verdieping.trim());
+  const keuzes = [...new Map(RD_VERD.concat(uitRuimtes).map(x => [x.toLowerCase(), x])).values()].sort((a, b) => rdVerdRang(a) - rdVerdRang(b));
+  openModal((verd ? "Grondplan vervangen" : "Grondplan toevoegen") + " — " + projName(S.projecten[pid]), `<div class="form-grid">
+    <div class="field span2"><label for="gp_v">Verdieping</label><input id="gp_v" list="gp_vl" maxlength="60" required value="${esc(verd || "")}" placeholder="bv. gelijkvloers" autocomplete="off"><datalist id="gp_vl">${keuzes.map(x => `<option value="${esc(x)}">`).join("")}</datalist>
+      <small class="muted">Gebruik dezelfde naam als bij de ruimtes (bv. kelder, gelijkvloers, 1e verdieping). Bestaat er al een plan voor deze verdieping, dan wordt het vervangen.</small></div>
+    <div class="field span2"><label for="gp_f">Plan</label><input id="gp_f" type="file" accept="application/pdf,.pdf,image/*" required><small class="muted">Liefst een pdf (blijft scherp, de eerste pagina wordt gebruikt), of PNG/JPEG. Tot 48 MB.</small></div>
+    ${bestaand.size ? `<p class="muted span2" style="font-size:12px;margin:0">Al opgeladen: ${[...rdGrondplannen(pid)].map(b => esc(b.verdieping)).join(", ")}.</p>` : ""}</div>`, {
+    saveLabel: "Opladen",
+    onSave: async () => {
+      const v = String(($("#gp_v") || {}).value || "").trim(); const f = (($("#gp_f") || {}).files || [])[0];
+      if (!v) { toast("Kies de verdieping."); return false; }
+      if (!f) { toast("Kies het plan."); return false; }
+      const btn = document.querySelector("#mform button[type=submit]"); if (btn) { btn.disabled = true; btn.textContent = "Opladen…"; }
+      const ok = await rdGpOpladen(pid, f, v); if (btn) { btn.disabled = false; btn.textContent = "Opladen"; }
+      if (!ok) return false;
+      toast("Grondplan " + v + " opgeladen"); render();
+    },
+  });
+}
+async function rdGpOpladen(pid, f0, verd) {
+  try {
+    const pdf = f0.type === "application/pdf" || /\.pdf$/i.test(f0.name || "");
+    const file = pdf ? f0 : await rdEigenBestand(f0);
+    if (file.size > RD_MAX) throw new Error("te groot (max. 48 MB)");
+    const mime = pdf ? "application/pdf" : file.type; const ext = pdf ? "pdf" : RD_TYPES[file.type];
+    const buf = await file.arrayBuffer(); const sha = await vgSha256(buf); const m = pdf ? null : await rdMaat(file);
+    const pad = `${pid}/grondplan/${rdHex(16)}.${ext}`; const blob = new Blob([buf], { type: mime });
+    await rdPoging(async () => { const { error } = await sb.storage.from("renders").upload(pad, blob, { contentType: mime, upsert: false }); if (error && !/exist|duplicate/i.test(error.message || "")) throw error; });
+    const r = await rdPoging(async () => { const x = await sb.rpc("render_grondplan_bewaar", { p_project: pid, p_pad: pad, p_naam: String(f0.name || "grondplan").replace(/\.[a-z0-9]{2,5}$/i, "").slice(0, 200), p_mime: mime, p_grootte: file.size, p_sha256: sha, p_breedte: m ? m.w : null, p_hoogte: m ? m.h : null, p_verdieping: verd });
+      if (x.error && rdNetFout(x.error)) throw x.error; return x; });
+    if (r.error) { try { await sb.storage.from("renders").remove([pad]); } catch (x) { } throw r.error; }
+    const { vorig_pad, ...b } = r.data || {};
+    Object.values(S.render_beelden || {}).filter(x => x.soort === "grondplan" && x.project_id === pid && x.id !== b.id && String(x.verdieping).trim().toLowerCase() === String(b.verdieping).trim().toLowerCase()).forEach(x => { delete S.render_beelden[x.id]; });
+    S.render_beelden[b.id] = b;
+    if (vorig_pad) { try { await sb.storage.from("renders").remove([vorig_pad]); } catch (x) { } }   // het vervangen bestand opruimen
+    if (!pdf) { try { RD.urls[pad] = { url: URL.createObjectURL(blob), tot: Date.now() + 3000 * 1000 }; } catch (x) { } }
+    return true;
+  } catch (e) { toast((f0.name || "plan") + ": " + ((e && e.message) || e), 7000); return false; }
+}
+function rdPresGpHtml(pid) {
+  const l = rdGrondplannen(pid);
+  return l.length ? l.map(b => `<span class="pill done">${esc(b.verdieping)}</span>`).join(" ") : `<span class="muted">Nog geen grondplannen — laad ze op bij Grondplannen per verdieping.</span>`;
+}
+document.addEventListener("click", async (e) => {
+  const el = e.target.closest && e.target.closest("[data-rd-gp]"); if (!el) return; e.preventDefault();
+  const d = el.dataset;
+  if (d.rdGp === "nieuw") return rdGpForm(d.pid, d.verd || "");
+  const b = S.render_beelden[d.id]; if (!b) return;
+  if (d.rdGp === "dl") return rdDownload({ pad: b.pad }, `Grondplan ${b.verdieping || ""}.${rdIsPdf(b) ? "pdf" : (b.pad.split(".").pop() || "png")}`);
+  if (d.rdGp === "weg") {
+    if (!confirm(`Grondplan "${b.verdieping}" verwijderen? Presentaties die al gemaakt zijn, blijven zoals ze zijn.`)) return;
+    const { data, error } = await sb.rpc("render_grondplan_weg", { p_beeld: b.id }); if (error) { toast(error.message, 6000); return; }
+    delete S.render_beelden[b.id]; if (data) { try { await sb.storage.from("renders").remove([data]); } catch (x) { } }
+    toast("Grondplan verwijderd"); render();
+  }
+});
+(function () { if (document.getElementById("rd-gp-stijl")) return; const st = document.createElement("style"); st.id = "rd-gp-stijl";
+  st.textContent = `.rd-gp-pdf{display:flex;align-items:center;justify-content:center;background:var(--surface-2);border:1px solid var(--line);aspect-ratio:4/3}.rd-gp-pdf span{font-weight:700;letter-spacing:.08em;color:var(--muted);font-size:13px}`;
+  document.head.appendChild(st); })();

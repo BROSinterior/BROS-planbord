@@ -3,7 +3,7 @@
    Statische webapp op Supabase (login, live-synchronisatie, rechten)
    ===================================================================== */
 if (window.top !== window.self) { try { window.top.location.replace(window.location.href); } catch (e) { document.documentElement.innerHTML = ""; } }   // niet in een vreemd frame (clickjacking)
-const APP_VERSION = "1.80.0";
+const APP_VERSION = "1.81.0";
 const PROJ_STATUS = { offerte: "In offerte", lopend: "Lopend", on_hold: "On hold", afgerond: "Afgerond", verloren: "Verloren" };
 const KLANTTYPE = { particulier: "Particulier", zakelijk: "Zakelijk" };
 const KLANTCODE = { particulier: "PAR", zakelijk: "ZAK" };
@@ -1741,7 +1741,7 @@ function projectForm(p = {}) {
   const klanten = Object.values(S.contacten).filter(c => c.soort === "klant" && c.actief !== false).sort((a, b) => a.naam.localeCompare(b.naam));
   openModal(isNew ? "Nieuw project" : "Project bewerken", `<div class="form-grid">
     ${isNew && klanten.length ? `<div class="field span2"><label for="f_cid">Bouwheer (contact)</label><select id="f_cid" name="contact_id"><option value="">— nieuw contact aanmaken uit de klantgegevens hieronder —</option>${opts(klanten.map(c => [c.id, contactLabel(c) + (c.gemeente ? " · " + c.gemeente : "")]), "")}</select><span class="muted" style="font-size:12px">Kies een bestaand contact om de gegevens over te nemen; het project wordt eraan gekoppeld. Aannemers en leveranciers koppel je daarna op de projectfiche (Dossier).</span></div>` : ""}
-    <div class="field"><label for="f_klant">Klant (naam van de projectmap)</label><input id="f_klant" name="klant" required value="${esc(p.klant || "")}" placeholder="bv. Chantor - Mansi"></div>
+    <div class="field"><label for="f_klant">Klant (naam van de projectmap)</label><input id="f_klant" name="klant" required value="${esc(p.klant || "")}" placeholder="bv. Janssens - Peeters"></div>
     <div class="field"><label for="f_naam">Projectnaam</label><input id="f_naam" name="naam" value="${esc(p.naam || "")}" placeholder="bv. Renovatie gelijkvloers"></div>
     <div class="field span2"><div class="eyebrow" style="margin-top:4px">Klantgegevens</div></div>
     <div class="field"><label>Type klant</label><div class="seg"><label><input type="radio" name="klanttype" value="particulier" ${(p.klanttype || "particulier") === "particulier" ? "checked" : ""}> Particulier</label><label><input type="radio" name="klanttype" value="zakelijk" ${p.klanttype === "zakelijk" ? "checked" : ""}> Zakelijk</label></div></div>
@@ -2060,7 +2060,7 @@ function zkKies(n) { const i = ZK.lijst[n]; if (!i) return; if (!closeModal()) r
 function zkOpen() {
   if (!S.ready || !S.me || ZK.open) return; ZK.open = true; ZK.q = ""; ZK_IDX = zkIndex();
   if (!ZK.el) {
-    ZK.el = document.createElement("div"); ZK.el.className = "zk"; ZK.el.innerHTML = `<div class="zk-paneel" role="dialog" aria-label="Snel zoeken"><div class="zk-in"><span>⌕</span><input type="text" placeholder="Zoek een project, taak, contact, verslag, werfpunt, document, post… of een actie" autocomplete="off" spellcheck="false"><kbd>esc</kbd></div><div class="zk-lijst" role="listbox"></div><div class="zk-voet"><span><kbd>↑</kbd><kbd>↓</kbd> kiezen</span><span><kbd>↵</kbd> openen</span><span>tip: “appel fact” springt naar Facturatie van Appelmans</span></div></div>`;
+    ZK.el = document.createElement("div"); ZK.el.className = "zk"; ZK.el.innerHTML = `<div class="zk-paneel" role="dialog" aria-label="Snel zoeken"><div class="zk-in"><span>⌕</span><input type="text" placeholder="Zoek een project, taak, contact, verslag, werfpunt, document, post… of een actie" autocomplete="off" spellcheck="false"><kbd>esc</kbd></div><div class="zk-lijst" role="listbox"></div><div class="zk-voet"><span><kbd>↑</kbd><kbd>↓</kbd> kiezen</span><span><kbd>↵</kbd> openen</span><span>tip: “delta fact” springt naar Facturatie van Delta Daan</span></div></div>`;
     document.body.appendChild(ZK.el);
     const inp = ZK.el.querySelector("input");
     inp.addEventListener("input", () => { ZK.q = inp.value; zkUpdate(); });

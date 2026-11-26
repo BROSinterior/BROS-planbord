@@ -95,10 +95,11 @@ class H(http.server.BaseHTTPRequestHandler):
         if m in ("POST", "PUT") and pad.startswith("/object/"):
             bucket, naam = pad[len("/object/"):].split("/", 1); data = self._body()
             if not u: return self._json(400, {"statusCode": "403", "error": "Unauthorized", "message": "geen login"})
-            try: self._als(u["sub"], "insert into storage.objects (bucket_id, name, owner) values (%s,%s,%s)", (bucket, naam, u["sub"]))
-            except psycopg.Error as e: return self._json(400, {"statusCode": "403", "error": "Unauthorized", "message": "new row violates row-level security policy"})
             i = data.find(b"\xff\xd8"); j = data.rfind(b"\xff\xd9")   # supabase-js stuurt een Blob als multipart: de jpg eruit halen
-            OPSLAG[bucket + "/" + naam] = data[i:j + 2] if i >= 0 and j > i else data
+            data = data[i:j + 2] if i >= 0 and j > i else data
+            try: self._als(u["sub"], "insert into storage.objects (bucket_id, name, owner, metadata) values (%s,%s,%s,jsonb_build_object('size', %s::bigint))", (bucket, naam, u["sub"], len(data)))
+            except psycopg.Error as e: return self._json(400, {"statusCode": "403", "error": "Unauthorized", "message": "new row violates row-level security policy"})
+            OPSLAG[bucket + "/" + naam] = data
             return self._json(200, {"Key": bucket + "/" + naam, "Id": str(uuid.uuid4())})
         if m == "GET" and (pad.startswith("/object/sign/") or pad.startswith("/object/public/")):
             k = pad.split("/", 3)[3]

@@ -48,7 +48,7 @@ import urllib.request
 import uuid as uuidlib
 from datetime import datetime, timezone
 
-VERSIE = "1.62.0"
+VERSIE = "1.81.0"
 # vaktermen die het spraakmodel als woordenschat meekrijgt (aan te passen in config.json › "woordenlijst")
 WOORDENLIJST = ["werf", "werfbezoek", "werfvergadering", "meetstaat", "offerte", "meerwerk", "minwerk", "vordering", "oplevering",
                 "schrijnwerker", "aannemer", "bouwheer", "ontwerp", "plannen", "maatwerk", "Planbord"]
@@ -1568,6 +1568,53 @@ def presentatie_volgorde(beelden, stalenborden):
     return items
 
 
+def verdieping_rang(t):
+    """Volgorde van een verdieping (1.81): -2, -1 (kelder), 0 (gelijkvloers), 1, 2 … , zolder (50), onbekend (60), leeg (99)."""
+    t = str(t or "").strip().lower()
+    if not t:
+        return 99
+    m = re.match(r"^([+-]?)\s*(\d+)", t)
+    if m:
+        return -int(m.group(2)) if m.group(1) == "-" else int(m.group(2))
+    if re.search(r"kelder|souterrain|ondergr|garage", t):
+        return -1
+    if re.search(r"gelijkvloers|benedenverdieping|begane|rez|gvl", t):
+        return 0
+    for woord, n in (("eerste", 1), ("tweede", 2), ("derde", 3), ("vierde", 4)):
+        if woord in t:
+            return n
+    if re.search(r"zolder|dak|mezzanine", t):
+        return 50
+    return 60
+
+
+def verdieping_titel(t):
+    """Kop boven een grondplan: zoals ingevuld, met een hoofdletter (bv. 'gelijkvloers' → 'Gelijkvloers')."""
+    t = str(t or "").strip()
+    return (t[:1].upper() + t[1:])[:60] if t else "Grondplan"
+
+
+def presentatie_volgorde_verdiepingen(beelden, stalenborden, plannen, ruimte_verdieping):
+    """1.81: per verdieping (-1, 0, +1 …, zolder, dan wat geen verdieping heeft): eerst het grondplan, dan de stalenborden van de
+    ruimtes op die verdieping, dan hun beelden (in de gekozen volgorde). beelden: [(pad, ruimte)]; stalenborden: [(spec, ruimte)];
+    plannen: [(spec, verdieping)]; ruimte_verdieping: {ruimtenaam in kleine letters: verdieping}.
+    Zonder grondplannen en zonder gekende verdiepingen: exact zoals vóór 1.81 (presentatie_volgorde)."""
+    rang_r = lambda r: verdieping_rang(ruimte_verdieping.get((r or "").strip().lower(), ""))
+    if not plannen and not any(rang_r(r) != 99 for _, r in list(beelden) + list(stalenborden)):
+        return presentatie_volgorde(beelden, stalenborden)
+    rangen = sorted({verdieping_rang(v) for _, v in plannen} | {rang_r(r) for _, r in beelden} | {rang_r(r) for _, r in stalenborden})
+    items = []
+    gezien = set()
+    for rg in rangen:
+        items += ["grondplan:" + spec for spec, v in plannen if verdieping_rang(v) == rg]
+        for spec, r in stalenborden:
+            k = (r or "").strip().lower()
+            if rang_r(r) == rg and k not in gezien:
+                gezien.add(k); items.append("stalen:" + spec)
+        items += ["render:" + p for p, r in beelden if rang_r(r) == rg]
+    return items
+
+
 # ---------------------------------------------------------------- renders per standpunt met rollen (script 057, 1.61)
 LICHT_REGELS = {
     "helder": "bright, natural, well-exposed daylight with soft, gentle shadows; open, light and easy to read — avoid dark or gloomy images",
@@ -2193,6 +2240,8 @@ class PresentatieOpdracht:
         self.p = job["presentatie"]
         self.beelden = job.get("beelden") or []
         self.stalenborden = (job.get("stalenborden") or []) if self.p.get("stalenborden") else []   # 1.60: optie "Stalenborden per ruimte opnemen"
+        self.grondplannen = (job.get("grondplannen") or []) if self.p.get("grondplannen") else []   # 1.81: optie "Grondplannen per verdieping"
+        self.ruimtes = job.get("ruimtes") or []                                                     # 1.81: verdieping per ruimte
         self.project = job.get("project") or {}
         self.audio = self
         self.proces = None
@@ -2239,6 +2288,18 @@ class PresentatieOpdracht:
             with open(spec, "w", encoding="utf-8") as f:
                 json.dump({"beeld": pad, "ruimte": s.get("ruimte") or "", "legende": legende_labels(s.get("materialen")) if s.get("legende", True) else []}, f, ensure_ascii=False)
             stalen.append((spec, s.get("ruimte") or ""))
+        plannen = []
+        for i, g in enumerate(self.grondplannen):   # 1.81: grondplannen per verdieping (pdf blijft vector)
+            self.zet("grondplannen ophalen (%d/%d)" % (i + 1, len(self.grondplannen)), 0.47)
+            ext = ".pdf" if (g.get("mime") == "application/pdf" or g["pad"].lower().endswith(".pdf")) else (os.path.splitext(g["pad"])[1].lower() or ".png")
+            pad = os.path.join(self.map, "grondplan-%02d%s" % (i + 1, ext))
+            info = self.sb.download_uit("renders", g["pad"], pad)
+            if g.get("sha256") and info["sha256"] != g["sha256"]:
+                raise Fout("Een grondplan voor de presentatie is beschadigd (controlegetal).", g["pad"], opnieuw=False)
+            spec = os.path.join(self.map, "grondplan-%02d.json" % (i + 1))
+            with open(spec, "w", encoding="utf-8") as f:
+                json.dump({"plan": pad, "titel": verdieping_titel(g.get("verdieping") or "")}, f, ensure_ascii=False)
+            plannen.append((spec, g.get("verdieping") or ""))
         datum = str(self.p.get("datum") or "")[:10]
         try:
             d = datetime.strptime(datum, "%Y-%m-%d")
@@ -2252,7 +2313,8 @@ class PresentatieOpdracht:
                 "--out", uit, "--klant=" + (self.p.get("klant") or ""), "--versie=" + (self.p.get("versie") or ""), "--datum=" + d.strftime("%d/%m/%Y")]
         if self.p.get("liggend"):
             args.append("--liggend")
-        args += ["cover:" + cover] + presentatie_volgorde([(x, b.get("ruimte") or "") for x, b in zip(paden, self.beelden)], stalen)
+        args += ["cover:" + cover] + presentatie_volgorde_verdiepingen([(x, b.get("ruimte") or "") for x, b in zip(paden, self.beelden)], stalen, plannen,
+                                                                       {(r.get("naam") or "").strip().lower(): r.get("verdieping") or "" for r in self.ruimtes})
         self.zet("pdf opmaken", 0.5)
         self.proces = subprocess.Popen(args, cwd=self.map, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace")
         try:
@@ -2303,7 +2365,7 @@ class Dienst:
                 "vad": bool(self.cfg.get("vad_model") and os.path.exists(self.cfg["vad_model"])),
                 "samenvatting": Taalmodel(self.cfg).actief(), "taalmodel": self.cfg["llm"]["model"], "drive": self.drive.actief(),
                 "plan2cad": plan2cad_status(self.cfg), "tesseract": bool(shutil.which("tesseract")),
-                "renders": bool(geheim("openai-api-key", "OPENAI_API_KEY")), "presentaties": presentatie_status(self.cfg), "stalenborden": True, "standpunten": True,
+                "renders": bool(geheim("openai-api-key", "OPENAI_API_KEY")), "presentaties": presentatie_status(self.cfg), "stalenborden": True, "grondplannen": True, "standpunten": True,
                 "bezig": bool(self.huidig), "stap": self.huidig.stap if self.huidig else ""}
 
     def meld(self):

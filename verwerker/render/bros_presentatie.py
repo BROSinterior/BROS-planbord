@@ -17,6 +17,7 @@ Paginatypes (item = type:pad[,pad...]):
   moodboard:spec.json   materialenbord genereren (make_moodboard.py, zelfde map) en plaatsen zoals een render
   stalen:spec.json      stalenbord van een ruimte (Planbord 1.60): {"beeld": pad, "ruimte": "Freya", "legende": ["Behang", ...]}
                         beeld zoals een render, ruimtenaam en legende in de typografie van de cover tussen beeld en logo
+  grondplan:spec.json   grondplan van een verdieping (Planbord 1.81): {"plan": pad (.pdf blijft vector, of beeld), "titel": "Gelijkvloers"}
 Een item zonder type wordt als render behandeld.
 --liggend: A3 liggend (1190,6 x 841,9 pt) i.p.v. staand. Cover = 3 stroken links + groot logo rechts,
            duo = twee renders naast elkaar, logo onderaan gecentreerd.
@@ -30,7 +31,7 @@ from PIL import Image, ImageOps
 Image.MAX_IMAGE_PIXELS = None
 DPI = 300
 LIGGEND = False
-# --- A3 staand (maten uit het voorbeeld "170626 Presentatie Sene Jules") ---
+# --- A3 staand (maten uit het voorbeeld "BROS-presentatie van 17/06/2026") ---
 W, H = 841.89, 1190.55
 LOGO_S = fitz.Rect(339.7, 1092.1, 502.2, 1148.6)   # klein logo, 162.5 pt breed (57 mm)
 LOGO_L = fitz.Rect(144.4, 950.9, 697.7, 1143.3)    # groot logo cover, 553 pt breed (195 mm)
@@ -274,6 +275,41 @@ class Deck:
         b = io.BytesIO(); im.save(b, "PNG", optimize=True)
         pg.insert_image(r, stream=b.getvalue())
 
+    def grondplan(self, paths):
+        """Grondplan van één verdieping (Planbord 1.81): witte pagina, de naam van de verdieping bovenaan in de typografie van
+        de cover, het plan zo groot mogelijk eronder. Een pdf blijft vector (eerste pagina), een afbeelding gaat als PNG mee."""
+        import json
+        spec = json.load(open(paths[0], encoding="utf-8"))
+        pg = self.page(texture=False)
+        titel = str(spec.get("titel") or "").strip()
+        kleur = (0.16, 0.15, 0.14)
+        top = 36
+        if titel:
+            _regel(pg, titel.upper(), 15 if not LIGGEND else 13, W / 2, 62 if not LIGGEND else 46, 2.2, W - 120, kleur)
+            top = 92 if not LIGGEND else 66
+        box = fitz.Rect(36, top, W - 36, H - 36)
+        bron = spec["plan"]
+        if bron.lower().endswith(".pdf"):
+            src = fitz.open(bron)
+            if src.page_count < 1:
+                sys.exit("grondplan: lege pdf")
+            sr = src[0].rect if not src[0].rotation % 180 else fitz.Rect(0, 0, src[0].rect.height, src[0].rect.width)
+            ar = sr.width / sr.height
+            bw, bh = (box.width, box.width / ar) if ar > box.width / box.height else (box.height * ar, box.height)
+            cy = box.y0 + box.height / 2
+            r = fitz.Rect(W / 2 - bw / 2, cy - bh / 2, W / 2 + bw / 2, cy + bh / 2)
+            pg.show_pdf_page(r, src, 0)   # vector, blijft scherp
+            return
+        im = load(bron); ar = im.width / im.height
+        bw, bh = (box.width, box.width / ar) if ar > box.width / box.height else (box.height * ar, box.height)
+        cy = box.y0 + box.height / 2
+        r = fitz.Rect(W / 2 - bw / 2, cy - bh / 2, W / 2 + bw / 2, cy + bh / 2)
+        maxw = int(r.width / 72 * DPI)
+        if im.width > maxw:
+            im = im.resize((maxw, round(im.height * maxw / im.width)), Image.LANCZOS)
+        b = io.BytesIO(); im.save(b, "PNG", optimize=True)
+        pg.insert_image(r, stream=b.getvalue())
+
     def full(self, paths):
         pg = self.page(texture=False); p, fx = parse(paths[0])
         put(pg, crop_to(load(p), W / H, fx), pg.rect)
@@ -312,7 +348,7 @@ def main():
     d = Deck(a.assets, {"klant": a.klant, "versie": a.versie, "datum": a.datum})
     for it in a.items:
         t, _, rest = it.partition(":")
-        if not rest or t not in ("cover", "render", "duo", "collage", "plan", "full", "stalen"):
+        if not rest or t not in ("cover", "render", "duo", "collage", "plan", "full", "stalen", "grondplan"):
             t, rest = "render", it
         getattr(d, t)(rest.split(","))
     d.save(a.out)

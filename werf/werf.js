@@ -403,7 +403,7 @@ function vBezoek() {
   return `<button class="back" data-act="back">‹ Terug</button><h1>Werfbezoek starten</h1>
     <div class="field"><label>Datum</label><input id="b_datum" type="date" value="${todayIso}"></div>
     <div class="field"><label>Weer</label><select id="b_weer">${WEER.map(w => `<option value="${w}">${w || "—"}</option>`).join("")}</select></div>
-    <div class="field"><label>Aanwezig</label><input id="b_aanw" placeholder="bv. Phil, Jo Appelmans, schrijnwerker"></div>
+    <div class="field"><label>Aanwezig</label><input id="b_aanw" placeholder="bv. Phil, Daan Delta, schrijnwerker"></div>
     <div class="field"><label>Algemene opmerkingen / stand van de werken</label><textarea id="b_not"></textarea></div>
     <button class="btn primary" data-act="bezoek-save" style="padding:15px">Bezoek starten</button>
     <p class="meta" style="text-align:center;margin-top:10px">Nieuwe vaststellingen worden aan dit bezoek gekoppeld tot je het afsluit.</p>`;
