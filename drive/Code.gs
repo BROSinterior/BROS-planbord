@@ -2247,7 +2247,7 @@ function yukiFactuur(body) {
   if (!admin) return Object.assign({ ok: true, proef: true }, uit);
   if (lijnen.some(r => !r.btwcode)) return { ok: false, error: w[0] };
   if (!eenmalig("yukifactuur:" + vid, 600)) return { ok: false, error: "Deze vordering werd net al doorgestuurd — wacht even." };
-  const res = yukiSoap("ProcessSalesInvoices", [["sessionID", yukiSalesSessie()], ["administrationId", admin], ["xmlDoc", xml, true]], yukiSalesUrl());
+  const res = yukiSoap("ProcessSalesInvoices", [["sessionId", yukiSalesSessie()], ["administrationId", admin], ["xmlDoc", xml, true]], yukiSalesUrl());
   const veld = (n) => ((res.match(new RegExp("<(?:\\w+:)?" + n + "\\b[^>]*>([\\s\\S]*?)</(?:\\w+:)?" + n + ">")) || [])[1] || "").trim();
   const gelukt = Number(veld("TotalSucceeded") || 0) >= 1 && veld("Succeeded") !== "false";
   const bericht = (veld("Message") || "").slice(0, 300);

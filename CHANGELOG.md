@@ -11,6 +11,8 @@ De nieuwste versie staat bovenaan. (Vanaf 1.48 houdt `version.json` enkel de laa
 - **Uren**: na het werk bevestigt hij per taak de geplande uren of past ze aan (met van–tot, een opmerking en "taak is klaar"). Hij dient ze daarna in. Jij keurt goed (eventueel na aanpassing; de reden komt er automatisch bij) of stuurt terug met een reden. Goedgekeurde uren komen in Uren.
 - **Kastickets**: hij neemt een foto en vult het bedrag en het project in. Hij duidt aan of hij privé betaalde of met de kaart van BROS. Na jouw goedkeuring mailt het Drive-script de foto naar de Yuki-inbox (`bros@yukiworks.be`, aan te passen met de scripteigenschap `YUKI_INBOX`). Privé betaalde tickets blijven bij "Terug te betalen" tot je ze afvinkt.
 
+**Naar Yuki — fout hersteld:** Yuki weigerde de factuur met "Value cannot be null for parameter sessionId". De Sales-webservice verwacht de parameter `sessionId` (met een kleine d); het script stuurde `sessionID`.
+
 **Tabblad Info** (Planbord: Project › Werk › Info; aannemersportaal; werkportaal): toont het werfadres met "Open in Google Maps" en "Route". Telefoonnummers zijn klikbaar om te bellen, e-mailadressen om te mailen.
 
 ## 1.79.0 — 2026-11-18 (nieuw drive/Code.gs online zetten, pushen; geen databasescript)

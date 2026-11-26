@@ -50,7 +50,7 @@ props.YUKI_API_URL = "https://api.yukiworks.be/ws/Accounting.asmx";
 r = T.yukiFactuur({ token: "t", id: V.id, regels, omschrijving: "Vordering 3" });
 const proc = calls.find(c => /ProcessSalesInvoices/.test(c.o.payload));
 ok("echt: aanmelden + ProcessSalesInvoices op Sales.asmx", r.ok && calls.length === 2 && calls.every(c => c.url === "https://api.yukiworks.be/ws/Sales.asmx") && !!proc, [r, calls.map(c => c.url)]);
-ok("echt: xmlDoc als xml (niet ge-escaped), administratie en sessie mee, Process=false", proc && /<xmlDoc><SalesInvoices xmlns="urn:xmlns:http:\/\/www.theyukicompany.com:salesinvoices"/.test(proc.o.payload) && /<administrationId>ADMIN-PROEF<\/administrationId>/.test(proc.o.payload) && /<sessionID>SID-123<\/sessionID>/.test(proc.o.payload) && /<Process>false/.test(proc.o.payload), proc && proc.o.payload.slice(0, 600));
+ok("echt: xmlDoc als xml (niet ge-escaped), administratie en sessie mee, Process=false", proc && /<xmlDoc><SalesInvoices xmlns="urn:xmlns:http:\/\/www.theyukicompany.com:salesinvoices"/.test(proc.o.payload) && /<administrationId>ADMIN-PROEF<\/administrationId>/.test(proc.o.payload) && /<sessionId>SID-123<\/sessionId>/.test(proc.o.payload) && /<Process>false/.test(proc.o.payload), proc && proc.o.payload.slice(0, 600));
 ok("echt: btw-codes in de regels", proc && /<VATType>2<\/VATType>/.test(proc.o.payload) && /<VATType>1<\/VATType>/.test(proc.o.payload));
 ok("echt: vordering gemarkeerd als doorgestuurd", patches.length === 1 && patches[0][1].yuki_verstuurd_op && /aangemaakt/.test(patches[0][1].yuki_bericht), patches);
 r = T.yukiFactuur({ token: "t", id: V.id, regels, omschrijving: "x" });
