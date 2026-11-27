@@ -33,6 +33,7 @@ with sync_playwright() as pw:
     ok("partijen en bedrijfsgegevens", all(x in txt for x in ["Delta Daan", "Teststraat 12", "BROS BV", "BE 0123.456.789", "Noa"]), txt[:900])
     ok("factuurbedragen: 1.260,00 excl, 75,60 btw, 1.335,60 incl", all(x in txt for x in ["1.260,00", "75,60", "1.335,60"]), txt[:1500])
     ok("per onderdeel: lot 1 vorige 252 / deze 420 / cumul 672 / rest 168; lot 2 540 / 840 / 1.380 / 420; totaal 792 / 1.260 / 2.052 / 588", all(x in txt for x in ["252,00", "420,00", "672,00", "168,00", "540,00", "840,00", "1.380,00", "2.052,00", "588,00", "46,67 %", "77,73 %"]), txt[:2500])
+    ok("1.81.1: ook de posten onder elk lot (code en omschrijving)", all(x in txt for x in ["1.1  Tegelvloer keuken", "1.2  Plinten", "2.1  Wandkast eik", "2.2  Stopcontacten"]), txt[:2500])
     ok("gefactureerd t.e.m. deze factuur: 2.052,00 (74,35 %) van 2.760,00; nog 708,00", "2.052,00  (74,35 %)" in txt and "708,00" in txt, txt[-1500:])
     ok("verklaring met naam projectverantwoordelijke", "verklaart dat de werken" in txt and "projectverantwoordelijke" in txt, txt[-900:])
     d = dl(p, f"[data-act=bank-pdf][data-id='{V0}']"); t0 = "\n".join(x.extract_text() for x in PdfReader(d.path()).pages)

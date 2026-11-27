@@ -639,7 +639,7 @@ async function vorderingsstaatPdf(p, v, B) {
   T.nodig(20); T.tekst(v.soort === "meerwerk" ? "Meer- en minwerk per onderdeel" : "Aanneming per onderdeel", T.M, { size: 11, vet: true, y: T.y + 4 }); T.y += 8; kop();
   const lots = [...new Set(scope.map(r => r.lot))];
   lots.forEach(l => { const lr = scope.filter(r => r.lot === l); lijn(lotNaam(l), lr, { vet: true });
-    if (B.K.rg[v.id].perPost && lr.some(r => B.K.rg[v.id].post[r.id] != null)) lr.forEach(r => lijn(`${r.code ? r.code + "  " : ""}${r.omschrijving}${r.locatie ? " (" + r.locatie + ")" : ""}`, [r], { inspring: true, alleenAls: true })); });
+    lr.forEach(r => lijn(`${r.code ? r.code + "  " : ""}${r.omschrijving}${r.locatie ? " (" + r.locatie + ")" : ""}`, [r], { inspring: true })); });   // 1.81.1: altijd alle posten onder hun lot (basis, vorige, deze factuur, cumulatief, rest)
   const rest = { vor: vorige.filter(zelfde).reduce((t, w) => t + B.K.restC(w), 0), deze: B.K.restC(v) };
   if (Math.abs(rest.vor) > 0.005 || Math.abs(rest.deze) > 0.005) lijn("Niet over de onderdelen verdeeld", [], { extra: rest });
   lijn(v.soort === "meerwerk" ? "Totaal meer-/minwerk" : "Totaal aanneming (contract)", scope, { tot: true, extra: rest });

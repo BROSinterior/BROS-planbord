@@ -2,6 +2,10 @@
 
 De nieuwste versie staat bovenaan. (Vanaf 1.48 houdt `version.json` enkel de laatste versie bij; het Planbord vraagt dat bestand elke 5 minuten op.)
 
+## 1.81.1 — 2026-11-27 (enkel pushen)
+
+**Bankdossier in het klantenportaal: ook de posten.** De vorderingsstaat "voor de bank" (per factuur en in het volledige bankdossier) toont onder elk lot nu alle posten van de meetstaat, telkens met de basis, de vorige facturen, deze factuur, het cumulatief en wat nog rest. Tot nu toe stonden er enkel de loten, behalve bij een factuur die per post opgemaakt was.
+
 ## 1.81.0 — 2026-11-26 (databasescript 072, verwerkingscomputer bijwerken, pushen)
 
 **Grondplannen per verdieping in de A3-presentatie.**
