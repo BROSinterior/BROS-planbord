@@ -205,12 +205,14 @@ function renderHome() {
     <main>${S.hulp ? vHulp() : `<div class="hero"><div class="eyebrow">Je projecten bij BROS</div><h1>Dag ${esc(voornaam())}</h1>
       <p class="lead">Kies een project: per project vind je de werfpunten, actiepunten, prijsaanvragen, plannen en documenten.${samen.length ? ` In totaal staan er ${samen.join(", ")} voor je klaar.` : ""}</p></div>
       ${ps.length > 1 || teDoen().length ? teDoenHtml() : ""}
-      ${window.BROS_AGENDA ? BROS_AGENDA.paneel(D().afspraken || [], { esc, datum: fmtLang, project: (a) => [a.project_nummer, a.project_klant || a.project_gemeente].filter(Boolean).join(" · ") }) : ""}
+      ${window.BROS_AGENDA ? BROS_AGENDA.paneel(D().afspraken || [], { esc, datum: fmtLang, project: (a) => { const p = ps.find(x => x.id === a.project_id && !x.kandidaat); return [a.project_nummer, (p && projAdres(p)) || a.project_klant || a.project_gemeente].filter(Boolean).join(" · "); } }) : ""}
       ${sectie("Lopende projecten", lopend)}${sectie("Prijsvragen", pv)}
       ${af.length ? `<details class="afg"><summary>Afgeronde projecten (${af.length})</summary><div class="pcards" style="margin-top:10px">${af.map(projKaart).join("")}</div></details>` : ""}`}</main>`;
   window.scrollTo({ top: 0 });
 }
-const projTitel = (p) => p.kandidaat ? `Project ${esc(p.nummer || "")}${p.gemeente ? " · " + esc(p.gemeente) : ""}` : `${esc(p.klant || "")}${p.naam && p.naam !== p.klant ? " · " + esc(p.naam) : ""}`;
+// 1.83: voor de aannemer heet een project naar het werfadres (straat + nummer) i.p.v. de klantnaam; zonder adres zoals vroeger
+const projAdres = (p) => String((p && p.adres) || "").trim();
+const projTitel = (p) => p.kandidaat ? `Project ${esc(p.nummer || "")}${p.gemeente ? " · " + esc(p.gemeente) : ""}` : projAdres(p) ? esc(projAdres(p)) : `${esc(p.klant || "")}${p.naam && p.naam !== p.klant ? " · " + esc(p.naam) : ""}`;
 function vOverzicht(p) {
   const vs = vsOf(p.id); const open = vs.filter(v => v.status === "open" && !v.te_beoordelen && v.aan_mij !== false), late = open.filter(isLate), wacht = vs.filter(v => v.status === "opgelost");
   const pa = D().aanvragen.filter(a => a.project_id === p.id && a.status === "open"); const tk = D().taken.filter(t => t.project_id === p.id && !t.vaststelling_id && t.status !== "done");
@@ -228,7 +230,7 @@ function vOverzicht(p) {
       ${mpOf(p.id).filter(m => m.status === "gedeeld").map(m => `<div class="panel" style="border-color:var(--blue)"><div class="panel-head"><h2>Meetstaat met prijzen ter goedkeuring</h2></div><div class="panel-body"><p>BROS deelde versie ${m.versie} van de meetstaat met jouw prijzen: ${(m.regels || []).length} posten, samen <b>${eur(mpTot(m))}</b> excl. btw. <button class="btn sm primary" data-tab="meetstaat">Bekijken en goedkeuren →</button></p></div></div>`).join("")}
       ${pa.length ? `<div class="panel" style="border-color:var(--blue)"><div class="panel-head"><h2>Prijsaanvraag nog in te dienen</h2></div><div class="panel-body">${pa.map(a => `<p><b>${esc(a.titel || "Prijsaanvraag")}</b> · ${a.loten.map(lotNaam).map(esc).join(", ")}${a.deadline ? (a.deadline < todayLocal() ? ` · <span class="pill late">gevraagd tegen ${fmt(a.deadline)}</span>` : ` · vóór ${fmt(a.deadline)}`) : ""} <button class="btn sm primary" data-act="pa-open" data-id="${a.id}">Nakijken en indienen →</button></p>`).join("")}</div></div>` : ""}
     </div><div class="stack">
-      <div class="panel"><div class="panel-head"><h2>Werf</h2></div><div class="panel-body"><p><b>${projTitel(p)}</b></p><p class="muted" style="font-size:14px">${esc([p.adres, [p.postcode, p.gemeente].filter(Boolean).join(" ")].filter(Boolean).join(", "))}</p>${p.start || p.eind ? `<p class="muted" style="font-size:13px">${p.start ? "gestart " + fmtLang(p.start) : ""}${p.eind ? " · geplande oplevering " + fmtLang(p.eind) : ""}</p>` : ""}</div></div>
+      <div class="panel"><div class="panel-head"><h2>Werf</h2></div><div class="panel-body"><p><b>${projTitel(p)}</b></p><p class="muted" style="font-size:14px">${esc([projAdres(p) ? "" : p.adres, [p.postcode, p.gemeente].filter(Boolean).join(" ")].filter(Boolean).join(", "))}</p>${p.start || p.eind ? `<p class="muted" style="font-size:13px">${p.start ? "gestart " + fmtLang(p.start) : ""}${p.eind ? " · geplande oplevering " + fmtLang(p.eind) : ""}</p>` : ""}</div></div>
       ${lead ? `<div class="panel"><div class="panel-head"><h2>Je aanspreekpunt bij BROS</h2></div><div class="panel-body"><div class="person">${avatar(lead, 56)}<div><b>${esc(lead.name)}</b><div class="muted" style="font-size:13px">${esc(lead.functie || "BROS")}</div></div></div></div></div>` : ""}
       <div class="panel"><div class="panel-head"><h2>Op de werf?</h2></div><div class="panel-body"><p style="font-size:14px">Open de <a href="../werf/?p=${esc(p.id)}">werfmodus</a> op je smartphone: je punten met foto, ook zonder bereik. Zet ze op je beginscherm als app.</p><p class="muted" style="font-size:13px;white-space:pre-line">${esc(inst.contact || "")}</p></div></div>
     </div></div>`;
@@ -737,7 +739,7 @@ function teDoenHtml() {
     ${toon.map(i => `<button class="todo-i ${i.laat ? "laat" : ""}" ${i.act}><span class="todo-w">${esc(i.wat)}${i.laat ? ` <span class="pill late">te laat</span>` : ""}</span><span class="todo-t">${esc(String(i.tekst).slice(0, 120))}</span><span class="todo-m">${esc(pNaamKort(i.p))}${i.datum ? ` · ${i.laat ? "was" : "tegen"} ${fmt(i.datum)}` : ""}</span><span class="pijl" aria-hidden="true">›</span></button>`).join("")}
     ${items.length > toon.length ? `<div class="panel-body" style="padding:8px 18px"><button class="btn ghost sm" data-act="todo-alles">Toon alles (${items.length})</button></div>` : ""}</div>`;
 }
-const pNaamKort = (p) => (p.nummer ? p.nummer + " · " : "") + (p.kandidaat ? "Prijsvraag" + (p.gemeente ? " " + p.gemeente : "") : (p.klant || p.naam || ""));
+const pNaamKort = (p) => (p.nummer ? p.nummer + " · " : "") + (p.kandidaat ? "Prijsvraag" + (p.gemeente ? " " + p.gemeente : "") : (projAdres(p) || p.klant || p.naam || ""));
 
 /* ---------- 1.49: hulp — handleiding + assistent (Edge Function 'assistent', modus hulp) ---------- */
 async function hlLaad() {

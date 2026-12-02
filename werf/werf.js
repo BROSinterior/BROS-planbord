@@ -30,7 +30,7 @@ const S = {
   view: "list", filter: "open", perLot: store.get("perlot", false), detail: null, form: null, loginErr: "", ready: false,
 };
 const proj = () => S.base.projecten.find(p => p.id === S.project);
-const projName = (p) => p ? (p.klant + (p.naam && p.naam !== p.klant ? " · " + p.naam : "")) : "—";
+const projName = (p) => !p ? "—" : isAan() && String(p.adres || "").trim() ? String(p.adres).trim() : (p.klant + (p.naam && p.naam !== p.klant ? " · " + p.naam : ""));   // 1.83: aannemers zien het werfadres (straat + nummer) i.p.v. de klantnaam
 const contact = (id) => S.data.contacten.find(c => c.c && c.c.id === id)?.c;
 const profile = (id) => S.base.profiles.find(u => u.id === id);
 const lotName = (nr) => { const l = S.base.loten.find(x => x.nr === nr); return l ? `${nr}. ${l.naam}` : (nr ? String(nr) : ""); };
@@ -270,8 +270,8 @@ function vLogin() {
 }
 function vProjects() {
   const ps = S.base.projecten; const q = (S.projQ || "").toLowerCase();
-  const list = ps.filter(p => !q || [p.klant, p.naam, p.nummer, p.gemeente].some(x => (x || "").toLowerCase().includes(q)));
-  return `<div class="field"><input data-projq placeholder="Zoeken op klant, naam, nummer…" value="${esc(S.projQ || "")}"></div><div class="list-proj">${list.map(p => { const n = store.get("cache." + p.id, null); const open = n ? n.vaststellingen.filter(v => v.status === "open").length : null; return `<button class="card" data-act="pick" data-id="${p.id}"><div class="bd"><b>${esc(projName(p))}</b><div class="mt">${esc(p.nummer || "")}${p.gemeente ? " · " + esc(p.gemeente) : ""} · ${esc(p.status)}</div></div>${open != null ? `<span class="cnt">${open} open</span>` : ""}</button>`; }).join("") || `<div class="empty">${ps.length ? "Niets gevonden." : S.online ? "Geen lopende projecten gevonden." : "Nog geen projecten geladen — even bereik nodig."}</div>`}</div>
+  const list = ps.filter(p => !q || [p.klant, p.naam, p.nummer, p.gemeente, p.adres].some(x => (x || "").toLowerCase().includes(q)));
+  return `<div class="field"><input data-projq placeholder="${isAan() ? "Zoeken op adres, nummer, gemeente…" : "Zoeken op klant, adres, nummer…"}" value="${esc(S.projQ || "")}"></div><div class="list-proj">${list.map(p => { const n = store.get("cache." + p.id, null); const open = n ? n.vaststellingen.filter(v => v.status === "open").length : null; return `<button class="card" data-act="pick" data-id="${p.id}"><div class="bd"><b>${esc(projName(p))}</b><div class="mt">${esc(p.nummer || "")}${p.gemeente ? " · " + esc(p.gemeente) : ""} · ${esc(p.status)}</div></div>${open != null ? `<span class="cnt">${open} open</span>` : ""}</button>`; }).join("") || `<div class="empty">${ps.length ? "Niets gevonden." : S.online ? "Geen lopende projecten gevonden." : "Nog geen projecten geladen — even bereik nodig."}</div>`}</div>
     ${S.session ? `<button class="btn ghost" data-act="logout" style="margin-top:20px">Afmelden</button>` : ""}`;
 }
 function vList() {

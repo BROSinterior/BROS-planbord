@@ -93,6 +93,8 @@ function json(o) { return ContentService.createTextOutput(JSON.stringify(o)).set
 /* ---- beveiliging (v1.30) ---- */
 /** HTML-escape voor alles wat in een mail terechtkomt (namen, titels, opmerkingen van klanten en aannemers). */
 function H(t) { return String(t == null ? "" : t).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;"); }
+/** 1.83: zo heet een project in mails aan aannemers — het werfadres (straat + nummer) in plaats van de klantnaam; zonder adres de klantnaam zoals vroeger. */
+function projAan(p) { const a = String((p && p.adres) || "").trim(); return a || ((p && p.klant) || "") + (p && p.naam && p.naam !== p.klant ? " · " + p.naam : ""); }
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 function uuid(x) { const v = String(x || "").trim(); if (!UUID_RE.test(v)) throw new Error("Ongeldige verwijzing."); return v; }
 /** Teller tegen misbruik (mailbommen, dagquotum Gmail): max `max` keer per `sec` seconden per sleutel. */
@@ -556,8 +558,8 @@ function meerwerkMail(body) {
   const contacten = pbIn("/rest/v1/contacten?", "id", rijen.map(r => r.contact_id), "&select=id,naam,contactpersoon,email,user_id");
   const p = (pbAdmin("/rest/v1/projecten?id=eq." + g.project_id + "&select=nummer,klant,naam,adres,gemeente", "get") || [])[0] || {};
   const pdf = DriveApp.getFileById(g.bevestiging_drive_id).getBlob().setContentType("application/pdf");
-  const proj = (p.klant || "") + (p.naam && p.naam !== p.klant ? " · " + p.naam : "");
-  const adres = [p.adres, p.gemeente].filter(Boolean).join(", ");
+  const proj = projAan(p);
+  const adres = String(p.adres || "").trim() ? (p.gemeente || "") : [p.adres, p.gemeente].filter(Boolean).join(", ");
   const wanneer = g.beslist_op ? new Date(g.beslist_op).toLocaleString("nl-BE", { timeZone: "Europe/Brussels", dateStyle: "long", timeStyle: "short" }) : "";
   const nl = (n) => Number(n || 0).toLocaleString("nl-BE", { maximumFractionDigits: 2 });
   const ST = { meerwerk: "Meerwerk", minwerk: "Minwerk" };
@@ -732,7 +734,7 @@ function naserviceMeldingen(opt) {
     try {
       if (!mailRuimte(1)) { b.ev.forEach(x => delete gemeld[x.id]); return; }   // quotum op: volgende ronde
       const p = projecten.find(x => x.id === b.project_id); const n = b.punt_id ? punten.find(x => x.id === b.punt_id) : null;
-      const proj = (p.klant || "") + (p.naam && p.naam !== p.klant ? " · " + p.naam : "");
+      const proj = b.wieSoort === "aannemer" ? projAan(p) : (p.klant || "") + (p.naam && p.naam !== p.klant ? " · " + p.naam : "");
       const code = n ? "NS-" + ("00" + n.nr).slice(-3) : "";
       const url = b.wieSoort === "klant" ? PORTAAL.URL : b.wieSoort === "aannemer" ? PORTAAL.URL_AANNEMER : b.wieSoort === "arbeider" ? urlArbeider() : planbord;
       const knop = b.wieSoort === "klant" ? "Bekijk het in je klantenportaal" : b.wieSoort === "aannemer" ? "Naar het aannemersportaal" : b.wieSoort === "arbeider" ? "Naar het werkportaal" : "Openen in het Planbord";
@@ -1302,7 +1304,7 @@ function antwoordMail(body) {
   const v = (pbAdmin("/rest/v1/taak_voorstellen?id=eq." + uuid(body.id) + "&select=*", "get") || [])[0];
   if (!v || !String(v.bros_antwoord || "").trim()) return { ok: false, error: "Geen antwoord gevonden bij deze vraag." };
   if (!eenmalig("antw:" + v.id + ":" + v.beantwoord_op, 21600)) return { ok: true, naar: "" };   // dit antwoord werd al gemaild
-  const p = (pbAdmin("/rest/v1/projecten?id=eq." + v.project_id + "&select=nummer,klant,naam", "get") || [])[0] || {};
+  const p = (pbAdmin("/rest/v1/projecten?id=eq." + v.project_id + "&select=nummer,klant,naam,adres", "get") || [])[0] || {};
   let c = null, url = PORTAAL.URL;
   if (v.bron === "aannemer") {
     if (v.contact_id) c = (pbAdmin("/rest/v1/contacten?id=eq." + v.contact_id + "&select=naam,contactpersoon,email,taal", "get") || [])[0] || null;
@@ -1318,7 +1320,7 @@ function antwoordMail(body) {
   const email = c && String(c.email || "").trim();
   if (!email || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return { ok: true, naar: "", waarschuwing: "geen e-mailadres gekend — enkel in het portaal" };
   const en = String(c.taal || "") === "en"; const naam = c.contactpersoon || c.naam || "";
-  const proj = (p.nummer ? p.nummer + " · " : "") + (p.klant || "") + (p.naam && p.naam !== p.klant ? " · " + p.naam : "");
+  const proj = (p.nummer ? p.nummer + " · " : "") + (v.bron === "aannemer" ? projAan(p) : (p.klant || "") + (p.naam && p.naam !== p.klant ? " · " + p.naam : ""));
   const vraag = String(v.vraag || v.titel || "").trim();
   const html = "<div style=\"font-family:Helvetica,Arial,sans-serif;font-size:15px;line-height:1.5;color:#1B1E1C;max-width:640px\"><p>" + (en ? "Dear " : "Beste ") + H(naam) + ",</p>"
     + "<p>" + (en ? "Here is our answer to your question" : "Hierbij ons antwoord op je vraag") + (v.bron === "aannemer" && proj ? " (" + H(proj) + ")" : "") + ":</p>"
@@ -1368,12 +1370,12 @@ function werfpuntAntwoord(body) {
   const c = (pbAdmin("/rest/v1/contacten?id=eq." + cid + "&select=naam,contactpersoon,email,taal", "get") || [])[0] || {};
   const email = String(c.email || "").trim();
   if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return { ok: true, naar: "", waarschuwing: "geen e-mailadres gekend — enkel in het portaal" };
-  const p = (pbAdmin("/rest/v1/projecten?id=eq." + v.project_id + "&select=nummer,klant,naam", "get") || [])[0] || {};
+  const p = (pbAdmin("/rest/v1/projecten?id=eq." + v.project_id + "&select=nummer,klant,naam,adres", "get") || [])[0] || {};
   const aannemer = !!v.gemeld_door_aannemer; const en = String(c.taal || "") === "en"; const naam = c.contactpersoon || c.naam || "";
   const nr = "V-" + ("00" + (v.nr || 0)).slice(-3); const url = aannemer ? PORTAAL.URL_AANNEMER : PORTAAL.URL;
   const stand = v.status === "vervallen" ? (en ? "not retained" : "niet weerhouden") : v.te_beoordelen ? (en ? "still being reviewed" : "nog in beoordeling") : (en ? "accepted" : "opgenomen in de werfopvolging");
   const html = "<div style=\"font-family:Helvetica,Arial,sans-serif;font-size:15px;line-height:1.5;color:#1B1E1C;max-width:640px\"><p>" + (en ? "Dear " : "Beste ") + H(naam) + ",</p>"
-    + "<p>" + (en ? "About the site issue you reported" : "Over het werfpunt dat je meldde") + " — <b>" + H(nr + " " + (v.titel || "")) + "</b>" + (aannemer && (p.nummer || p.klant) ? " (" + H((p.nummer ? p.nummer + " · " : "") + (p.klant || "")) + ")" : "") + ", " + stand + ":</p>"
+    + "<p>" + (en ? "About the site issue you reported" : "Over het werfpunt dat je meldde") + " — <b>" + H(nr + " " + (v.titel || "")) + "</b>" + (aannemer && (p.nummer || projAan(p)) ? " (" + H((p.nummer ? p.nummer + " · " : "") + projAan(p)) + ")" : "") + ", " + stand + ":</p>"
     + "<p style=\"white-space:pre-line\">" + H(v.bros_antwoord) + "</p>"
     + "<p style=\"margin:24px 0\"><a href=\"" + url + "\" style=\"background:#1B1E1C;color:#fff;text-decoration:none;padding:12px 20px;border-radius:8px;font-weight:600;display:inline-block\">" + (en ? "Open your portal" : "Naar je portaal") + "</a></p><p>" + H(wie.name) + " — BROS</p></div>";
   const tekst = (en ? "Dear " : "Beste ") + naam + ",\n\n" + (en ? "About the site issue you reported" : "Over het werfpunt dat je meldde") + " — " + nr + " " + (v.titel || "") + ", " + stand + ":\n\n" + v.bros_antwoord + "\n\n" + url + "\n\n" + wie.name + " — BROS";
@@ -1415,12 +1417,12 @@ function werfpuntReactie(body) {
   const email = String(c.email || "").trim();
   if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return { ok: true, naar: "", waarschuwing: "geen e-mailadres gekend — enkel in het portaal" };
   if (!quotum("werfpuntreactie:" + v.id, 10, 3600)) return { ok: true, naar: "" };
-  const p = (pbAdmin("/rest/v1/projecten?id=eq." + v.project_id + "&select=nummer,klant,naam", "get") || [])[0] || {};
+  const p = (pbAdmin("/rest/v1/projecten?id=eq." + v.project_id + "&select=nummer,klant,naam,adres", "get") || [])[0] || {};
   const nr = "V-" + ("00" + (v.nr || 0)).slice(-3); const laatste = laatsteRegels(v.opmerking, 1)[0] || "";
   const tekst = laatste.replace(/^\d\d\/\d\d \d\d:\d\d · [^:]*: /, "");
   const url = c.soort === "klant" ? PORTAAL.URL : PORTAAL.URL_AANNEMER;
   const html = "<div style=\"font-family:Helvetica,Arial,sans-serif;font-size:15px;line-height:1.5;color:#1B1E1C;max-width:640px\"><p>Beste " + H(c.contactpersoon || c.naam || "") + ",</p>"
-    + "<p>BROS reageerde op werfpunt <b>" + H(nr + " " + (v.titel || "")) + "</b>" + (p.nummer || p.klant ? " (" + H((p.nummer ? p.nummer + " · " : "") + (p.klant || "")) + ")" : "") + ":</p>"
+    + "<p>BROS reageerde op werfpunt <b>" + H(nr + " " + (v.titel || "")) + "</b>" + (p.nummer || p.klant ? " (" + H((p.nummer ? p.nummer + " · " : "") + (c.soort === "klant" ? (p.klant || "") : projAan(p))) + ")" : "") + ":</p>"
     + "<p style=\"white-space:pre-line\">" + H(tekst) + "</p>"
     + "<p style=\"margin:24px 0\"><a href=\"" + url + "\" style=\"background:#1B1E1C;color:#fff;text-decoration:none;padding:12px 20px;border-radius:8px;font-weight:600;display:inline-block\">Naar je portaal</a></p><p>" + H(wie.name) + " — BROS</p></div>";
   portaalMail(email, "Reactie van BROS: " + nr + " " + (v.titel || ""), "Beste " + (c.contactpersoon || c.naam || "") + ",\n\nBROS reageerde op werfpunt " + nr + " " + (v.titel || "") + ":\n\n" + tekst + "\n\n" + url + "\n\n" + wie.name + " — BROS", html);
@@ -1566,7 +1568,7 @@ function prijsaanvraagMail(body) {
   const p = (pbAdmin("/rest/v1/projecten?id=eq." + a.project_id + "&select=nummer,klant,naam,adres,gemeente,lead", "get") || [])[0] || {};
   // script 037: een kandidaat (niet aan het project gekoppeld) krijgt geen klantnaam, enkel projectnummer en gemeente
   const gekoppeld = soort === "ingediend" || (pbAdmin("/rest/v1/project_contacten?project_id=eq." + a.project_id + "&contact_id=eq." + a.contact_id + "&select=id", "get") || []).length > 0;
-  const proj = gekoppeld ? (p.klant || "") + (p.naam && p.naam !== p.klant ? " · " + p.naam : "") : "project " + (p.nummer || "") + (p.gemeente ? " in " + p.gemeente : "");
+  const proj = gekoppeld ? (soort === "ingediend" ? (p.klant || "") + (p.naam && p.naam !== p.klant ? " · " + p.naam : "") : projAan(p)) : "project " + (p.nummer || "") + (p.gemeente ? " in " + p.gemeente : "");
   const pv = a.prijsvraag_id ? ((pbAdmin("/rest/v1/prijsvragen?id=eq." + a.prijsvraag_id + "&select=richtprijs_marge,status", "get") || [])[0] || {}) : {};
   const metPrijzen = pv.richtprijs_marge != null;
   const loten = pbAdmin("/rest/v1/loten?nr=in.(" + (a.loten || []).join(",") + ")&select=nr,naam", "get") || [];
@@ -1618,7 +1620,7 @@ function prijsaanvraagMail(body) {
     onderwerp = (her ? "Herinnering: prijsaanvraag" : "Prijsaanvraag") + " · " + proj + (dl ? (her && verstreken ? " · gevraagd tegen " : " · vóór ") + dl : "");
     const herTxt = her ? (verstreken ? "We wachten nog op je prijsopgave voor <b>" + esc(proj) + "</b> (" + esc(lotTxt) + "). De gevraagde datum, <b>" + dl + "</b>, is intussen verstreken — laat ons weten wanneer we je prijzen mogen verwachten, of dat je deze keer niet meedoet, dan plannen wij verder." : "Een korte herinnering: we wachten nog op je prijsopgave voor <b>" + esc(proj) + "</b> (" + esc(lotTxt) + ")" + (dl ? ", graag vóór <b>" + dl + "</b>" : "") + ".")
       + " <b>Staan je prijzen al ingevuld" + (metPrijzen ? " (of ga je akkoord met de prijzen die BROS voorstelt)" : "") + "?</b> Dan ontbreekt enkel nog de bevestiging: open de aanvraag in het portaal en klik op <b>Prijsopgave indienen</b>. Pas dan krijgen wij je prijzen en stoppen deze herinneringen." : "";
-    html = wrap("<p>" + H(aanhef) + ",</p>" + (her ? "<p>" + herTxt + "</p>" : "<p>BROS vraagt je een prijsopgave voor <b>" + esc(proj) + "</b>" + (p.adres ? " (" + esc(p.adres) + (p.gemeente ? ", " + esc(p.gemeente) : "") + ")" : "") + ": <b>" + esc(lotTxt) + "</b>." + (dl ? " Graag je prijzen vóór <b>" + dl + "</b>." : "") + "</p>")
+    html = wrap("<p>" + H(aanhef) + ",</p>" + (her ? "<p>" + herTxt + "</p>" : "<p>BROS vraagt je een prijsopgave voor <b>" + esc(proj) + "</b>" + (p.adres ? (gekoppeld && proj === String(p.adres).trim() ? (p.gemeente ? " (" + esc(p.gemeente) + ")" : "") : " (" + esc(p.adres) + (p.gemeente ? ", " + esc(p.gemeente) : "") + ")") : "") + ": <b>" + esc(lotTxt) + "</b>." + (dl ? " Graag je prijzen vóór <b>" + dl + "</b>." : "") + "</p>")
       + (a.bericht ? "<p style=\"padding:10px 14px;border-left:3px solid #DAD8D0;white-space:pre-line\">" + esc(a.bericht) + "</p>" : "")
       + (metPrijzen ? "<p>In het aannemersportaal zie je de posten met hoeveelheden, eenheden en <b>de prijs die BROS voorstelt</b>; je past aan waar nodig (of vinkt 'niet aangeboden' aan), voegt eventueel je offerte als pdf toe en dient in als alles klopt.</p>"
         : "<p>In het aannemersportaal zie je de posten met hoeveelheden en eenheden; je vult per post je eenheidsprijs (excl. btw) in — of vinkt 'niet aangeboden' aan — met eventueel een opmerking, voegt je offerte als pdf toe als je wil, en dient in als alles klopt.</p>") + linkHtml
@@ -1683,12 +1685,12 @@ function aanPrijsMail(body) {
     linkTxt = "\n\nJe hebt nog geen login: kies eerst je wachtwoord via " + r.link + " en log daarna in op " + PORTAAL.URL_AANNEMER;
   } else { linkHtml = knop(PORTAAL.URL_AANNEMER, "Meetstaat bekijken en goedkeuren"); linkTxt = "\n\nBekijken en goedkeuren: " + PORTAAL.URL_AANNEMER; }
   const nieuw = a.versie > 1 ? "een aangepaste versie (versie " + a.versie + ") van " : "";
-  const html = wrap("<p>" + H(aanhef) + ",</p><p>BROS deelt " + nieuw + "de meetstaat met prijzen voor <b>" + esc(proj) + "</b>" + (p.adres ? " (" + esc(p.adres) + (p.gemeente ? ", " + esc(p.gemeente) : "") + ")" : "") + ": " + regels.length + " posten, samen <b>" + geld(totaal) + "</b> excl. btw.</p>"
+  const html = wrap("<p>" + H(aanhef) + ",</p><p>BROS deelt " + nieuw + "de meetstaat met prijzen voor <b>" + esc(projAan(p)) + "</b>" + (p.adres && p.gemeente ? " (" + esc(p.gemeente) + ")" : "") + ": " + regels.length + " posten, samen <b>" + geld(totaal) + "</b> excl. btw.</p>"
     + (a.bericht ? "<p style=\"padding:10px 14px;border-left:3px solid #DAD8D0;white-space:pre-line\">" + esc(a.bericht) + "</p>" : "")
     + "<p>In het aannemersportaal (tabblad Meetstaat) zie je per post de hoeveelheid en jouw eenheidsprijs. Je kan per post een opmerking of tegenvoorstel zetten, en daarna akkoord gaan of je tegenvoorstel indienen.</p>" + linkHtml
     + "<p>Met vriendelijke groeten,<br>" + esc(beller.name) + " — BROS</p>");
-  const tekst = aanhef + ",\n\nBROS deelt " + nieuw + "de meetstaat met prijzen voor " + proj + ": " + regels.length + " posten, samen " + geld(totaal) + " excl. btw. Bekijk en keur goed in het aannemersportaal (tabblad Meetstaat)." + linkTxt + "\n\n" + beller.name + " — BROS";
-  portaalMail(String(c.email).trim(), (a.versie > 1 ? "Aangepaste meetstaat" : "Meetstaat") + " met prijzen ter goedkeuring · " + proj, tekst, html);
+  const tekst = aanhef + ",\n\nBROS deelt " + nieuw + "de meetstaat met prijzen voor " + projAan(p) + ": " + regels.length + " posten, samen " + geld(totaal) + " excl. btw. Bekijk en keur goed in het aannemersportaal (tabblad Meetstaat)." + linkTxt + "\n\n" + beller.name + " — BROS";
+  portaalMail(String(c.email).trim(), (a.versie > 1 ? "Aangepaste meetstaat" : "Meetstaat") + " met prijzen ter goedkeuring · " + projAan(p), tekst, html);
   return { ok: true, naar: c.email, uitgenodigd: uitgenodigd };
 }
 /* =====================================================================
@@ -1706,13 +1708,13 @@ function koppelMail(body) {
   if (c.soort === "klant") return { ok: false, error: "Dit contact is een klant." };
   if (!c.email) return { ok: false, error: "Dit contact heeft geen e-mailadres." };
   const p = (pbAdmin("/rest/v1/projecten?id=eq." + pc.project_id + "&select=nummer,klant,naam,adres,gemeente", "get") || [])[0] || {};
-  const proj = (p.klant || "") + (p.naam && p.naam !== p.klant ? " · " + p.naam : "");
+  const proj = projAan(p);
   const loten = (pc.loten || []).length ? (pbAdmin("/rest/v1/loten?nr=in.(" + pc.loten.join(",") + ")&select=nr,naam", "get") || []) : [];
   const lotTxt = (pc.loten || []).map(n => { const l = loten.find(x => x.nr === n); return l ? n + ". " + l.naam : String(n); }).join(", ");
   const esc = H;
   const knop = (url, txt) => "<p style=\"margin:24px 0\"><a href=\"" + url + "\" style=\"background:#1B1E1C;color:#fff;text-decoration:none;padding:12px 20px;border-radius:8px;font-weight:600;display:inline-block\">" + txt + "</a></p>";
   const naam = c.contactpersoon || c.naam; const aanhef = "Beste " + naam;
-  const waar = p.adres ? " (" + esc(p.adres) + (p.gemeente ? ", " + esc(p.gemeente) : "") + ")" : "";
+  const waar = p.adres && p.gemeente ? " (" + esc(p.gemeente) + ")" : "";
   const intro = "<p>BROS werkt met je samen op het project <b>" + esc(proj) + "</b>" + waar + (lotTxt ? " voor <b>" + esc(lotTxt) + "</b>" : "") + ".</p>"
     + "<p>In het aannemersportaal vind je vanaf nu per project de werfpunten die aan jou toegewezen zijn (met foto's en plannen), de werfverslagen, de documenten die we delen, de planning en de prijsaanvragen die we je sturen. Werfpunten meld je er als opgelost, met een bewijsfoto.</p>"
     + (pc.notitie ? "<p style=\"padding:10px 14px;border-left:3px solid #DAD8D0;white-space:pre-line\">" + esc(pc.notitie) + "</p>" : "");
@@ -1941,7 +1943,7 @@ function documentenDigestAannemers() {
   const grens = Date.now() - DIGEST.WACHT_MIN * 60000; const esc = H; let mails = 0;
   const docs = pbIn("/rest/v1/documenten?", "id", rijen.map(r => r.document_id), "&select=id,project_id,naam,pad");
   const contacten = pbIn("/rest/v1/contacten?", "id", rijen.map(r => r.contact_id), "&select=id,naam,contactpersoon,email,user_id,actief");
-  const projecten = pbIn("/rest/v1/projecten?", "id", docs.map(d => d.project_id), "&select=id,nummer,klant,naam,lead");
+  const projecten = pbIn("/rest/v1/projecten?", "id", docs.map(d => d.project_id), "&select=id,nummer,klant,naam,adres,lead");
   const profs = pbAdmin("/rest/v1/profiles?select=id,name&active=eq.true", "get") || [];
   const groepen = {};   // per aannemer en project
   rijen.forEach(r => { const d = docs.find(x => x.id === r.document_id); if (!d) return; const k = r.contact_id + "|" + d.project_id; (groepen[k] = groepen[k] || []).push({ r: r, d: d }); });
@@ -1951,7 +1953,7 @@ function documentenDigestAannemers() {
     const kanMail = c && c.actief && c.user_id && c.email && p;
     if (kanMail && !mailRuimte(1)) return;   // dagquotum: later opnieuw
     if (kanMail) {
-      const proj = (p.klant || "") + (p.naam && p.naam !== p.klant ? " · " + p.naam : ""); const lead = profs.find(x => x.id === p.lead); const naam = c.contactpersoon || c.naam;
+      const proj = projAan(p); const lead = profs.find(x => x.id === p.lead); const naam = c.contactpersoon || c.naam;
       const g = {}; lijst.forEach(x => (g[x.d.pad || ""] = g[x.d.pad || ""] || []).push(x.d));
       const rows = Object.keys(g).sort().map(m => (m ? "<div style=\"color:#767D78;font-size:12px;margin-top:10px\">" + esc(m.replace(/\//g, " › ")) + "</div>" : "") + g[m].map(d => "<div style=\"padding:6px 0;border-bottom:1px solid #EEE\">" + esc(d.naam) + "</div>").join("")).join("");
       const html = "<div style=\"font-family:Helvetica,Arial,sans-serif;font-size:15px;line-height:1.5;color:#1B1E1C;max-width:640px\"><p>Beste " + esc(naam) + ",</p><p>BROS heeft " + (lijst.length === 1 ? "een nieuw document" : lijst.length + " nieuwe documenten") + " voor je klaargezet bij <b>" + esc(proj) + "</b>:</p>" + rows

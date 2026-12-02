@@ -229,8 +229,9 @@ async function mwBevestiging(gid, stil) {
     const maker = S.profiles[g.voorgelegd_door];
     regel("BROS", { font: vet, size: 16, na: 8 }); regel("Bevestiging meer-/minderwerk", { font: vet, size: 18, na: 4 });
     regel("Goedgekeurd door de klant - bestemd voor de uitvoerder(s). Deze bevestiging vermeldt geen prijzen.", { size: 9.5, color: grijs, na: 12 });
-    regel("Project: " + [p.nummer, p.klant, p.naam && p.naam !== p.klant ? p.naam : ""].filter(Boolean).join(" - "), { font: vet, size: 11 });
-    if (p.adres || p.gemeente) regel("Adres: " + [p.adres, p.gemeente].filter(Boolean).join(", "));
+    // 1.83: bestemd voor de aannemer → het project heet naar het werfadres (straat + nummer); zonder adres de klantnaam zoals vroeger
+    if ((p.adres || "").trim()) regel("Project: " + [p.nummer, [p.adres.trim(), p.gemeente].filter(Boolean).join(", ")].filter(Boolean).join(" - "), { font: vet, size: 11 });
+    else { regel("Project: " + [p.nummer, p.klant, p.naam && p.naam !== p.klant ? p.naam : ""].filter(Boolean).join(" - "), { font: vet, size: 11 }); if (p.gemeente) regel("Adres: " + p.gemeente); }
     regel("Voorstel: " + (g.titel || "Meer-/minderwerk"), { font: vet, size: 11 });
     regel("Voorgelegd door " + (maker ? maker.name : "BROS") + (g.voorgelegd_op ? " op " + wanneer(g.voorgelegd_op) : ""), { na: g.toelichting ? 2 : 10 });
     if (g.toelichting) regel("Toelichting: " + g.toelichting, { color: grijs, na: 10 });

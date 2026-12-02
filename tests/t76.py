@@ -69,7 +69,7 @@ with sync_playwright() as pw:
     if put:
         raw = base64.b64decode(put[0]["base64"]); open(WORK + "/shots/t76-bevestiging.pdf", "wb").write(raw); t = tekst_pdf(raw)
         sha = pg("select bevestiging_sha from goedkeuringen where id=%s", (G,))[0]
-        ok("pdf: titel, project, posten, hoeveelheid", "Bevestiging meer-/minderwerk" in t and "Delta Daan" in t and "Extra tegels badkamer" in t and "Meerwerk" in t, t[:500])
+        ok("pdf: titel, project (werfadres i.p.v. klantnaam, 1.83), posten, hoeveelheid", "Bevestiging meer-/minderwerk" in t and "Teststraat 12, Antwerpen" in t and "Project: 260099 - Teststraat 12" in t and "Delta Daan" not in t and "Extra tegels badkamer" in t and "Meerwerk" in t, t[:500])
         ok("pdf: volledige goedkeuring van de klant (naam, login, IP, browser, opmerking)", all(x in t for x in ["Daan Klant", "klant@x.be", "127.0.0.1", "TestBrowser", "Graag zo snel mogelijk"]), t[-900:])
         ok("pdf: bestemd voor beide aannemers", "Omega Olaf" in t and "Kappa Kris" in t)
         ok("pdf: controlecode = bewaarde SHA-256", sha in t, sha)

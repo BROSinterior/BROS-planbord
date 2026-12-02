@@ -2,6 +2,22 @@
 
 De nieuwste versie staat bovenaan. (Vanaf 1.48 houdt `version.json` enkel de laatste versie bij; het Planbord vraagt dat bestand elke 5 minuten op.)
 
+## 1.83.0 — 2026-12-02 (nieuw drive/Code.gs online zetten, pushen; geen databasescript)
+
+**Voor aannemers heet een project naar het werfadres (straat + nummer) in plaats van de klantnaam.** Aannemers kennen een werf meestal bij het adres.
+- **Aannemersportaal**: projectkaarten, projectbalk, kop, werfpaneel (met postcode en gemeente eronder), de to-dolijst en de afspraken tonen "260099 · Teststraat 12". De klantgegevens zelf blijven gewoon onder Info.
+- **Werfmodus** (`werf/`), ingelogd als aannemer: de projectlijst toont het adres en je zoekt op straatnaam. Het BROS-team ziet in de werfmodus nog altijd de klantnaam.
+- **Mails aan aannemers** (`drive/Code.gs`, nieuwe hulpfunctie `projAan`):
+  - nieuw project (koppeling), prijsaanvraag en herinnering, prijzen weerhouden of niet weerhouden;
+  - meetstaat met prijzen ter goedkeuring, goedgekeurd meer-/minderwerk en naservice;
+  - antwoorden op vragen en werfpunten, en nieuwe documenten.
+
+  De gemeente staat er tussen haakjes achter. Meldingen aan BROS zelf en mails aan de klant houden de klantnaam. Een kandidaat bij een prijsvraag (nog niet gekoppeld) krijgt zoals vroeger enkel "project 260099 in Antwerpen".
+- **Bevestiging meer-/minderwerk (pdf voor de uitvoerder)**: "Project: 260099 - Teststraat 12, Antwerpen".
+- **Zonder adres** blijft overal de klantnaam staan zoals vroeger: vul het adres in bij het project (Info).
+- Niet gewijzigd: werfverslagen (gaan naar klant en aannemers samen) en het werkportaal van de arbeiders.
+- Tests: `tests/t83.py` (portaal en werfmodus), `tests/t83_gs.js` (mails), t76 en t77_gs aangepast.
+
 ## 1.82.0 — 2026-12-02 (verwerkingscomputer bijwerken, pushen; geen databasescript)
 
 **Opnemen met de telefoon: niets meer kwijt bij een oproep of een vergrendeld scherm.** Aanleiding: een opname van 42 minuten stopte bij een oproep na 3 minuten, terwijl de teller op de iPhone gewoon doorliep.
