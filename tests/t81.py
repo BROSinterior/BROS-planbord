@@ -116,7 +116,7 @@ with sync_playwright() as pw:
     ok("tabblad Renders: paneel Grondplannen per verdieping", pwacht(p, lambda: "Grondplannen per verdieping" in p.locator("main").inner_text()), p.locator("main").inner_text()[:300])
     ok("bestaand plan (gelijkvloers) als PDF-tegel", pwacht(p, lambda: p.locator(".rd-gp-pdf").count() == 1 and "Gelijkvloers" in p.locator("main").inner_text()))
     p.locator('[data-rd-gp="nieuw"]').first.click(); p.wait_for_timeout(300)
-    open(WORK + "/gp81/kelder.pdf", "wb").write(open(WORK + "/gp81/plan.pdf", "rb").read() if os.path.exists(WORK + "/gp81/plan.pdf") else b"%PDF-1.4\n%%EOF\n")
+    os.makedirs(WORK + "/gp81", exist_ok=True); open(WORK + "/gp81/kelder.pdf", "wb").write(open(WORK + "/gp81/plan.pdf", "rb").read() if os.path.exists(WORK + "/gp81/plan.pdf") else b"%PDF-1.4\n%%EOF\n")
     p.fill("#gp_v", "kelder"); p.set_input_files("#gp_f", WORK + "/gp81/kelder.pdf"); p.locator("#mform button[type=submit]").click()
     ok("grondplan kelder opgeladen (pdf, geregistreerd)", pwacht(p, lambda: pg("select count(*) from render_beelden where soort='grondplan' and verdieping='kelder' and mime='application/pdf'")[0] == 1))
     sha = hashlib.sha256(open(WORK + "/gp81/kelder.pdf", "rb").read()).hexdigest()
