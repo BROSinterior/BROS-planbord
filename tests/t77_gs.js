@@ -28,8 +28,11 @@ let EV = [
 ];
 const PUNTEN = [{ id: N1, project_id: P, nr: 1, titel: "Lade sluit niet", ruimte: "Keuken", status: "ontvangen", klant_zichtbaar: true, contact_id: null },
   { id: N2, project_id: P, nr: 2, titel: "Silicone douche", ruimte: "Badkamer", status: "aanvaard", klant_zichtbaar: true, contact_id: CA }];
+// datums relatief aan vandaag: de definitieve oplevering 10 dagen geleden (een "recente" oplevering — binnen de maand)
+const VO = new Date(Date.now() - 10 * 864e5); VO.setFullYear(VO.getFullYear() - 1); const VO_ISO = VO.toISOString().slice(0, 10);
+const DEF_ISO = T.nsPlusMaanden(VO_ISO, 12); const nl = (iso) => iso.split("-").reverse().join("\\/");
 let PROJ = { id: P, nummer: "260099", klant: "Delta Daan", naam: "Renovatie", adres: "Teststraat 12", postcode: "2018", gemeente: "Antwerpen", lead: LEAD, drive_folder_id: "fld",
-  voorlopig_opgeleverd_op: "2025-11-01", oplevering_termijn_maanden: 12, oplevering_opmerking: "", definitief_opgeleverd_op: null, definitief_automatisch: false, definitief_pv_drive_id: null };
+  voorlopig_opgeleverd_op: VO_ISO, oplevering_termijn_maanden: 12, oplevering_opmerking: "", definitief_opgeleverd_op: null, definitief_automatisch: false, definitief_pv_drive_id: null };
 ctx.pbReq = (p) => p.includes("klant_naservice_punten") && p.includes(N1) ? [{ id: N1 }] : [];
 ctx.callerAny = (tok) => { if (tok !== "ok") throw new Error("Geen login meegestuurd."); return { id: "k", name: "Delta Daan", role: "klant" }; };
 ctx.pbAdmin = (p, m, b, prefer) => {
@@ -53,7 +56,7 @@ ok("klant krijgt een ontvangstbevestiging", naar("klant@test.local").some(m => /
 ok("gebundeld: één mail per punt en ontvanger (aanvaard + toegewezen samen)", naar("klant@test.local").filter(m => /NS-002/.test(m.subject)).length === 1 && /Aanvaard als naservice/.test(naar("klant@test.local").find(m => /NS-002/.test(m.subject)).text) && /Vakman ingeschakeld/.test(naar("klant@test.local").find(m => /NS-002/.test(m.subject)).text));
 ok("klant ziet de interne opdracht voor de aannemer niet", !naar("klant@test.local").some(m => /Intern voor de aannemer/.test(m.text)));
 ok("aannemer krijgt de toewijzing + het bericht, met uitleg en portaalknop", naar("olaf@test.local").length === 1 && /plan een datum/i.test(naar("olaf@test.local")[0].text) && /Intern voor de aannemer/.test(naar("olaf@test.local")[0].text) && naar("olaf@test.local")[0].opt.htmlBody.includes("BROS-planbord/aannemer/"), naar("olaf@test.local").map(m => m.text.slice(0, 200)));
-ok("voorlopige oplevering: de klant krijgt uitleg met de datum van de definitieve oplevering", naar("klant@test.local").some(m => /voorlopig opgeleverd/.test(m.text) && /01\/11\/2026/.test(m.text)), naar("klant@test.local").map(m => m.subject));
+ok("voorlopige oplevering: de klant krijgt uitleg met de datum van de definitieve oplevering", naar("klant@test.local").some(m => /voorlopig opgeleverd/.test(m.text) && new RegExp(nl(DEF_ISO)).test(m.text)), naar("klant@test.local").map(m => m.subject));
 ok("geen prijzen of interne velden in de mails", mails.concat(gmails).every(m => !/€/.test(m.text)));
 ok("elke gebeurtenis gemarkeerd als gemeld (met wie)", ["e1", "e2", "e3", "e4", "e5"].every(id => patches.some(([p, b]) => p.includes("id=eq." + id) && b.gemeld_op)) && patches.find(([p]) => p.includes("id=eq.e3"))[1].gemeld_naar.includes("aannemer: olaf@test.local"), patches.map(x => x[0] + " " + (x[1].gemeld_naar || "")));
 // direct vanuit het portaal: enkel een punt dat de klant zelf ziet
@@ -64,10 +67,10 @@ ok("naservicemail: enkel een punt dat de klant zelf ziet", r.ok === false && /Ni
 // automatische definitieve oplevering (termijn verstreken)
 mails = []; gmails = []; patches = []; posts = []; bestanden = [];
 T.naserviceOpleveringen();
-ok("termijn verstreken → definitief op de einddatum, automatisch", PROJ.definitief_opgeleverd_op === "2026-11-01" && PROJ.definitief_automatisch === true, PROJ);
+ok("termijn verstreken → definitief op de einddatum, automatisch", PROJ.definitief_opgeleverd_op === DEF_ISO && PROJ.definitief_automatisch === true, PROJ);
 ok("proces-verbaal (pdf) in Documenten/Oplevering", bestanden.length === 1 && bestanden[0].pad === "Documenten/Oplevering" && bestanden[0].blob.type === "application/pdf" && /^PV definitieve oplevering 260099/.test(bestanden[0].blob.naam), bestanden.map(b => b.pad + " " + b.blob.naam));
 const html = bestanden[0] ? bestanden[0].blob.html : "";
-ok("pv: voorbehoud met de open punten, termijn en datums", /Voorbehoud/.test(html) && /NS-001/.test(html) && /NS-002/.test(html) && /12 maanden/.test(html) && /01\/11\/2025/.test(html) && /01\/11\/2026/.test(html) && /na afloop van de termijn/.test(html), html.slice(0, 300));
+ok("pv: voorbehoud met de open punten, termijn en datums", /Voorbehoud/.test(html) && /NS-001/.test(html) && /NS-002/.test(html) && /12 maanden/.test(html) && new RegExp(nl(VO_ISO)).test(html) && new RegExp(nl(DEF_ISO)).test(html) && /na afloop van de termijn/.test(html), html.slice(0, 300));
 ok("pv: geen prijzen", !/€/.test(html));
 ok("pv gekoppeld en gedeeld met de klant (zonder dubbele documentmail)", PROJ.definitief_pv_drive_id === "drvPV" && posts.some(([p, b]) => /documenten/.test(p) && b[0].gedeeld === true) && patches.some(([p, b]) => /documenten\?id=eq\.doc1/.test(p) && b.gemeld_klant === true), [posts, patches.map(x => x[0])]);
 ok("recente oplevering: klant gemaild met het pv als bijlage, BROS ook", mails.some(m => m.to === "klant@test.local" && /Definitieve oplevering/.test(m.subject) && m.opt.attachments && m.opt.attachments.length === 1) && gmails.some(m => m.to === "noa@test.local" && /Definitief opgeleverd/.test(m.subject)), mails.map(m => m.to).concat(gmails.map(m => m.to)));

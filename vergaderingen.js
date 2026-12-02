@@ -128,10 +128,18 @@ function vVergadering(v) {
         ${Object.values(S.notities || {}).some(n => n.vergadering_id === v.id) ? `<button class="btn" data-vg-act="notitie" data-id="${v.id}" title="Het verslag met de to-do's per verantwoordelijke in Notities">📝 Verslag in Notities</button>` : (!v.opname || vast) ? `<button class="btn" data-vg-act="notitie" data-id="${v.id}" title="Maak van deze vergadering een notitie (verslag) met de to-do's per verantwoordelijke">📝 Verslag maken in Notities</button>` : ""}
         <button class="btn" data-vg-act="volgende" data-pid="${v.project_id}" data-id="${v.id}" title="Nieuwe vergadering met de open taken en beslissingen als agenda">Volgende vergadering</button>
         ${v.status === "concept" && !v.opname ? `<button class="btn ghost danger" data-vg-act="weg" data-id="${v.id}">Verwijderen</button>` : ""}</div></div>
-    ${banner}${agenda}
+    ${vgKortWaarschuwing(v)}${banner}${agenda}
     ${v.opname ? `<div class="subtabs">${tabs.map(([k, l]) => `<button data-vg-act="tab" data-t="${k}" aria-current="${VG.tab === k}">${l}</button>`).join("")}</div>` : ""}${body}`;
 }
 
+/* 1.82: een rechtstreekse opname die veel korter is dan de tijd tussen het begin van de vergadering en het opladen:
+   waarschijnlijk onderbroken (oproep, vergrendeld scherm). Enkel een waarschuwing, niets wordt aangepast. */
+function vgKortWaarschuwing(v) {
+  const o = v.opname || {}; if (o.bron !== "microfoon" || !o.duur_sec || !o.geupload_op || !v.tijd || !v.datum) return "";
+  const begin = new Date(`${v.datum}T${String(v.tijd).slice(0, 5)}:00`); const tussen = (new Date(o.geupload_op) - begin) / 1000;
+  if (!(tussen > 0) || tussen > 6 * 3600 || tussen - o.duur_sec < 600 || o.duur_sec > 0.6 * tussen) return "";
+  return `<div class="notice vg-banner" style="border-color:var(--warn)"><div><b>Deze opname is maar ${vgTijd(Math.round(o.duur_sec))} lang</b>, terwijl ze ${vgTijd(Math.round(tussen))} na het begin van de vergadering opgeladen werd. Waarschijnlijk werd ze onderbroken (oproep of vergrendeld scherm). Open deze vergadering op het toestel waarmee opgenomen werd: staat daar nog een kopie, laad ze dan op als nieuwe vergadering.</div></div>`;
+}
 /* ---------- opname opladen (telefoon of computer) ---------- */
 function vgUploadPaneel(v) {
   const up = VG.upload[v.id]; const rec = VGR.actief && VGR.actief.vid === v.id; const herstel = VGR.herstel[v.id] || (VGR.noodkopie && VGR.noodkopie.vid === v.id);
@@ -149,17 +157,24 @@ function vgUploadPaneel(v) {
 async function vgSha256(buf) { if (!(window.crypto && crypto.subtle)) throw new Error("Opladen kan enkel via een beveiligde verbinding (https)."); const h = await crypto.subtle.digest("SHA-256", buf); return [...new Uint8Array(h)].map(b => b.toString(16).padStart(2, "0")).join(""); }
 /** bron: 'bestand' (nu) of later 'microfoon' (MediaRecorder-blob) — zelfde weg. */
 async function vgOpnameOpladen(v, bestand, bron) {
-  if (VG.upload[v.id]?.bezig) return false;
-  if (!bestand || !bestand.size) { toast("Kies eerst een opname."); return false; }
-  if (bestand.size > 4 * 1024 * 1024 * 1024) { toast("Dit bestand is groter dan 4 GB."); return false; }
-  const mic = bron === "microfoon";
-  const DEEL = 20 * 1024 * 1024, n = Math.max(1, Math.ceil(bestand.size / DEEL));
+  if (VG.upload[v.id]?.bezig) { toast("Deze opname wordt al opgeladen — wacht tot het klaar is.", 5000); return false; }
+  // 1.82: een opname kan uit meerdere stukken bestaan (onderbroken door een oproep, verder opgenomen): elk stuk is een eigen
+  // bestand; de verwerkingscomputer plakt ze achter elkaar. Eén stuk = zoals vroeger (geen veld 'segment').
+  const stukken = (Array.isArray(bestand) ? bestand : [bestand]).filter(b => b && b.size);
+  const totaal = stukken.reduce((t, b) => t + b.size, 0);
+  if (!stukken.length) { toast("Kies eerst een opname."); return false; }
+  if (totaal > 4 * 1024 * 1024 * 1024) { toast("Dit bestand is groter dan 4 GB."); return false; }
+  const mic = bron === "microfoon"; bestand = stukken[0];
+  const DEEL = 20 * 1024 * 1024;
+  const taken = stukken.flatMap((b, si) => Array.from({ length: Math.max(1, Math.ceil(b.size / DEEL)) }, (_, k) => ({ b, si, k })));
+  const n = taken.length;
   const uid = Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
   VG.upload[v.id] = { bezig: true, mic, pct: 0, tekst: "Voorbereiden…" }; render();
   try {
     const delen = [];
     for (let i = 0; i < n; i++) {
-      const blob = bestand.slice(i * DEEL, Math.min(bestand.size, (i + 1) * DEEL)); const buf = await blob.arrayBuffer(); const sha = await vgSha256(buf);
+      const { b: bron2, si, k } = taken[i];
+      const blob = bron2.slice(k * DEEL, Math.min(bron2.size, (k + 1) * DEEL)); const buf = await blob.arrayBuffer(); const sha = await vgSha256(buf);
       const pad = `${v.id}/inbox/${uid}-${i + 1}.part`; let fout = null;
       for (let poging = 0; poging < 3; poging++) {
         const { error } = await sb.storage.from("opnames").upload(pad, new Blob([buf], { type: "application/octet-stream" }), { contentType: "application/octet-stream", upsert: false });
@@ -167,13 +182,13 @@ async function vgOpnameOpladen(v, bestand, bron) {
         await new Promise(r => setTimeout(r, 2000 * (poging + 1)));
       }
       if (fout) throw new Error(`Deel ${i + 1} van ${n} kon niet opgeladen worden (${fout.message}). Controleer de verbinding en probeer opnieuw.`);
-      delen.push({ pad, grootte: blob.size, sha256: sha });
+      delen.push(stukken.length > 1 ? { pad, grootte: blob.size, sha256: sha, segment: si + 1 } : { pad, grootte: blob.size, sha256: sha });
       VG.upload[v.id] = { bezig: true, mic, pct: (i + 1) / n, tekst: n > 1 ? `Opgeladen: deel ${i + 1} van ${n}` : "Opgeladen" }; render();
     }
-    const { data, error } = await sb.rpc("vergadering_opname", { p_id: v.id, p_meta: { naam: bestand.name || "opname", mime: String(bestand.type || "").split(";")[0].trim(), grootte: bestand.size, toestemming: true, bron: bron || "bestand", delen } });
+    const { data, error } = await sb.rpc("vergadering_opname", { p_id: v.id, p_meta: { naam: bestand.name || "opname", mime: String(bestand.type || "").split(";")[0].trim(), grootte: totaal, toestemming: true, bron: bron || "bestand", delen } });
     if (error) throw new Error(error.message);
     if (data && data.id) S.vergaderingen[data.id] = data;
-    delete VG.upload[v.id]; refetch("verwerkingen"); toast("Opname opgeladen — de verwerkingscomputer neemt ze op.", 5000); render(); return true;
+    delete VG.upload[v.id]; refetch("verwerkingen"); toast(stukken.length > 1 ? `Opname opgeladen (${stukken.length} stukken) — de verwerkingscomputer plakt ze aan elkaar en verwerkt ze.` : "Opname opgeladen — de verwerkingscomputer neemt ze op.", 6000); render(); return true;
   } catch (e) { VG.upload[v.id] = { fout: ((e && e.message) || String(e)) + (mic ? " De opname blijft op dit toestel bewaard: probeer ‘Opnieuw opladen’." : "") }; render(); return false; }
 }
 window.addEventListener("beforeunload", (e) => { if (vgOpnameBezig()) { e.preventDefault(); e.returnValue = ""; } });   // ook tijdens een opname (1.58)
@@ -202,18 +217,30 @@ function vgrDb() {
 async function vgrTx(stores, modus, werk) { const db = await vgrDb(); return new Promise((ok, nok) => { const tx = db.transaction(stores, modus); let uit; try { uit = werk(tx); } catch (e) { nok(e); return; } tx.oncomplete = () => ok(uit); tx.onerror = () => nok(tx.error); tx.onabort = () => nok(tx.error); }); }
 const vgrReq = (q) => new Promise((ok, nok) => { q.onsuccess = () => ok(q.result); q.onerror = () => nok(q.error); });
 async function vgrMetaBewaar(m) { try { await vgrTx(["meta"], "readwrite", tx => tx.objectStore("meta").put(m)); } catch (e) { } }
-async function vgrDeelBewaar(vid, i, blob) { try { await vgrTx(["delen"], "readwrite", tx => tx.objectStore("delen").put({ vid, i, blob })); return true; } catch (e) { return false; } }
+async function vgrDeelBewaar(vid, i, blob, seg) { try { await vgrTx(["delen"], "readwrite", tx => tx.objectStore("delen").put({ vid, i, blob, seg: seg || 1 })); return true; } catch (e) { return false; } }
 async function vgrWis(vid) { try { await vgrTx(["meta", "delen"], "readwrite", tx => { tx.objectStore("meta").delete(vid); tx.objectStore("delen").delete(IDBKeyRange.bound([vid, -Infinity], [vid, Infinity])); }); } catch (e) { } delete VGR.herstel[vid]; }
 async function vgrHerstelLaden() {
   try { const db = await vgrDb(); const tx = db.transaction(["meta"], "readonly"); const alle = await vgrReq(tx.objectStore("meta").getAll());
     VGR.herstel = {}; (alle || []).forEach(m => { if (!VGR.actief || VGR.actief.vid !== m.vid) VGR.herstel[m.vid] = m; }); } catch (e) { VGR.herstel = {}; }
   VGR.herstelGeladen = true;
 }
-async function vgrHerstelBlob(vid) {
+/* 1.82: de kopie als lijst van stukken (één blob per segment; oude kopieën = één stuk) */
+async function vgrHerstelBlobs(vid) {
   const db = await vgrDb(); const tx = db.transaction(["delen"], "readonly");
   const delen = await vgrReq(tx.objectStore("delen").getAll(IDBKeyRange.bound([vid, -Infinity], [vid, Infinity])));
   const m = VGR.herstel[vid] || {}; delen.sort((a, b) => a.i - b.i);
-  return new Blob(delen.map(d => d.blob), { type: m.mime || (delen[0] && delen[0].blob.type) || "audio/webm" });
+  const type = m.mime || (delen[0] && delen[0].blob.type) || "audio/webm";
+  const segs = [...new Set(delen.map(d => d.seg || 1))].sort((a, b) => a - b);
+  return segs.map(sg => new Blob(delen.filter(d => (d.seg || 1) === sg).map(d => d.blob), { type }));
+}
+async function vgrHerstelBlob(vid) { const l = await vgrHerstelBlobs(vid); return new Blob(l, { type: (l[0] && l[0].type) || "audio/webm" }); }
+/* een kopie bewaren als bestand(en) op het toestel */
+async function vgrDownload(vid) {
+  const m = VGR.herstel[vid] || {}; const l = VGR.noodkopie && VGR.noodkopie.vid === vid ? VGR.noodkopie.blobs : await vgrHerstelBlobs(vid);
+  const d = new Date(m.start || (VGR.noodkopie && VGR.noodkopie.start) || Date.now()); const p2 = (x) => String(x).padStart(2, "0");
+  const basis = `opname ${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())} ${p2(d.getHours())}u${p2(d.getMinutes())}`;
+  l.forEach((b, i) => setTimeout(() => { const a = document.createElement("a"); a.href = URL.createObjectURL(b); a.download = basis + (l.length > 1 ? ` deel ${i + 1}` : "") + vgrExt(m.mime || b.type); document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 4000); }, i * 1200));
+  toast(l.length > 1 ? `${l.length} bestanden worden bewaard (één per stuk).` : "Het bestand wordt bewaard.", 5000);
 }
 /* microfoon openen — meteen bij de klik (sommige browsers vragen de toestemming enkel binnen een klik) */
 async function vgrMic() {
@@ -237,22 +264,65 @@ async function vgrStart(v, stream) {
   const mime = VGR_MIMES.find(m => { try { return MediaRecorder.isTypeSupported(m); } catch (e) { return false; } }) || "";
   let rec; try { rec = new MediaRecorder(stream, mime ? { mimeType: mime, audioBitsPerSecond: 48000 } : { audioBitsPerSecond: 48000 }); }
   catch (e) { stream.getTracks().forEach(t => t.stop()); toast("Opnemen lukt niet in deze browser: " + ((e && e.message) || e), 8000); return false; }
-  const r = { vid: v.id, pid: v.project_id, onderwerp: v.onderwerp, rec, stream, mime: rec.mimeType || mime || "audio/webm", delen: [], bytes: 0, i: 0, start: Date.now(), sinds: Date.now(), opgenomen: 0, gepauzeerd: false, opslagOk: true, stoppen: null, onderbroken: "" };
+  const r = { vid: v.id, pid: v.project_id, onderwerp: v.onderwerp, rec, stream, mime: rec.mimeType || mime || "audio/webm", vraagMime: mime, seg: 1, delen: {}, bytes: 0, i: 0, start: Date.now(), sinds: Date.now(), opgenomen: 0, gepauzeerd: false, opslagOk: true, stoppen: null, onderbroken: "", laatsteData: Date.now() };
   VGR.actief = r;
   await vgrMetaBewaar({ vid: v.id, pid: v.project_id, onderwerp: v.onderwerp, mime: r.mime, start: r.start, duur: 0, bytes: 0 });
-  rec.ondataavailable = async (ev) => {
-    if (!ev.data || !ev.data.size || r.weg) return; const i = r.i++; r.delen.push(ev.data); r.bytes += ev.data.size;
-    if (r.opslagOk && !(await vgrDeelBewaar(r.vid, i, ev.data))) r.opslagOk = false;
-    if (r.weg) return vgrWis(r.vid);   // weggegooid terwijl dit stukje bewaard werd
-    if (r.opslagOk) vgrMetaBewaar({ vid: r.vid, pid: r.pid, onderwerp: r.onderwerp, mime: r.mime, start: r.start, duur: vgrDuur(r), bytes: r.bytes });
-  };
-  rec.onstop = () => { r.stream.getTracks().forEach(t => t.stop()); if (r.stoppen) r.stoppen(); };
-  rec.onerror = (ev) => { r.onderbroken = "De opname werd onderbroken" + (ev && ev.error && ev.error.message ? " (" + ev.error.message + ")" : "") + "."; vgrStop(true); };
-  stream.getAudioTracks().forEach(t => { t.onmute = () => { r.stil = true; vgrBalk(); }; t.onunmute = () => { r.stil = false; vgrBalk(); }; t.onended = () => { if (VGR.actief === r && !r.klaar) { r.onderbroken = "De microfoon viel weg (bv. scherm vergrendeld, ander programma of oproep)."; vgrStop(true); } }; });
+  vgrKoppel(r, rec, stream);
   try { rec.start(5000); } catch (e) { stream.getTracks().forEach(t => t.stop()); VGR.actief = null; await vgrWis(v.id); toast("Opnemen lukt niet: " + ((e && e.message) || e), 8000); return false; }
   vgrNiveau(r); vgrWaak(true); vgrBalk(); clearInterval(VGR.timer); VGR.timer = setInterval(vgrBalk, 500);
   toast("Opname gestart — laat dit venster open" + (/Mobi|Android|iPhone|iPad/i.test(navigator.userAgent) ? " en het scherm aan" : "") + ".", 5000);
   render(); return true;
+}
+/* 1.82: een recorder (stuk) aan de opname koppelen. Elk stuk is een eigen, volledig bestand: na een onderbreking start er een nieuw stuk. */
+function vgrKoppel(r, rec, stream) {
+  const seg = r.seg; r.rec = rec; r.stream = stream; r.laatsteData = Date.now(); r.stil = false; r.stilSinds = 0;
+  rec.ondataavailable = async (ev) => {
+    if (!ev.data || !ev.data.size || r.weg) return; const i = r.i++; (r.delen[seg] = r.delen[seg] || []).push(ev.data); r.bytes += ev.data.size; r.laatsteData = Date.now(); r.dataGezien = true;
+    if (r.opslagOk && !(await vgrDeelBewaar(r.vid, i, ev.data, seg))) r.opslagOk = false;
+    if (r.weg) return vgrWis(r.vid);   // weggegooid terwijl dit stukje bewaard werd
+    if (r.opslagOk) vgrMetaBewaar({ vid: r.vid, pid: r.pid, onderwerp: r.onderwerp, mime: r.mime, start: r.start, duur: vgrDuur(r), bytes: r.bytes });
+  };
+  rec.onstop = () => { stream.getTracks().forEach(t => t.stop()); if (r.rec === rec && r.stoppen) r.stoppen(); };
+  rec.onerror = (ev) => { if (r.rec === rec) vgrOnderbreek(r, "De opname werd onderbroken" + (ev && ev.error && ev.error.message ? " (" + ev.error.message + ")" : "") + "."); };
+  stream.getAudioTracks().forEach(t => {
+    t.onmute = () => { if (r.rec !== rec) return; r.stil = true; r.stilSinds = Date.now(); vgrBalk(); };
+    t.onunmute = () => { if (r.rec !== rec) return; r.stil = false; r.stilSinds = 0; vgrBalk(); };
+    t.onended = () => { if (VGR.actief === r && !r.klaar && r.rec === rec) vgrOnderbreek(r, "De microfoon viel weg (oproep, vergrendeld scherm of een andere app)."); };
+  });
+}
+/* 1.82: onderbroken — de microfoon gaf niets meer (oproep, vergrendeld scherm, andere app). De teller stopt, wat er is blijft
+   bewaard (ook op het toestel), en met "Verder opnemen" start een nieuw stuk bij dezelfde vergadering. */
+function vgrOnderbreek(r, reden) {
+  if (!r || r.klaar || r.onderbroken) return;
+  if (!r.gepauzeerd) r.opgenomen += Math.max(0, Math.min(Date.now(), (r.laatsteData || Date.now()) + 5000) - r.sinds);   // tot het laatste geluid, niet tot nu
+  r.gepauzeerd = true; r.onderbroken = reden || "De opname werd onderbroken.";
+  const rec = r.rec; try { if (rec && rec.state !== "inactive") rec.stop(); } catch (e) { } try { r.stream && r.stream.getTracks().forEach(t => t.stop()); } catch (e) { }
+  try { r.ctx && r.ctx.close(); } catch (e) { } r.ctx = null; r.niveau = null;
+  try { navigator.vibrate && navigator.vibrate([400, 200, 400, 200, 400]); } catch (e) { }
+  VGR.titel = VGR.titel || document.title; document.title = "⚠ Opname onderbroken";
+  vgrMetaBewaar({ vid: r.vid, pid: r.pid, onderwerp: r.onderwerp, mime: r.mime, start: r.start, duur: vgrDuur(r), bytes: r.bytes });
+  toast("⚠ " + r.onderbroken + " Tik op ‘Verder opnemen’ om verder te gaan, of op ‘Stoppen en opladen’.", 12000);
+  const b = document.getElementById("vgRec"); if (b) b.dataset.k = ""; vgrBalk(); render();
+}
+async function vgrVerder() {
+  const r = VGR.actief; if (!r || r.klaar || !r.onderbroken) return;
+  const stream = await vgrMic(); if (!stream) return;
+  let rec; try { rec = new MediaRecorder(stream, r.vraagMime ? { mimeType: r.vraagMime, audioBitsPerSecond: 48000 } : { audioBitsPerSecond: 48000 }); }
+  catch (e) { stream.getTracks().forEach(t => t.stop()); toast("Verder opnemen lukt niet: " + ((e && e.message) || e), 8000); return; }
+  r.seg += 1; vgrKoppel(r, rec, stream);
+  try { rec.start(5000); } catch (e) { stream.getTracks().forEach(t => t.stop()); toast("Verder opnemen lukt niet: " + ((e && e.message) || e), 8000); return; }
+  r.onderbroken = ""; r.gepauzeerd = false; r.sinds = Date.now(); if (VGR.titel) { document.title = VGR.titel; VGR.titel = null; }
+  vgrNiveau(r); vgrWaak(true); const b = document.getElementById("vgRec"); if (b) b.dataset.k = ""; vgrBalk(); render();
+  toast("Opname loopt verder (stuk " + r.seg + "). De stukken komen samen in één verslag.", 5000);
+}
+/* bewaking (elke halve seconde via de balk): komt er al 15 s geen geluid meer binnen, of is de microfoon langer dan 6 s
+   "gedempt" (iPhone tijdens een oproep), dan is de opname onderbroken. Ook na terugkeer naar dit venster (timers stonden stil). */
+function vgrWaakhond(r) {
+  if (!r || r.klaar || r.gepauzeerd || r.onderbroken || !r.rec) return;
+  const nu = Date.now();
+  if (r.rec.state === "inactive") return vgrOnderbreek(r, "De opname stopte onverwacht.");
+  if (r.dataGezien && nu - (r.laatsteData || nu) > 15000) return vgrOnderbreek(r, "Er komt geen geluid meer binnen van de microfoon (oproep, vergrendeld scherm of een andere app?).");
+  if (r.stil && r.stilSinds && nu - r.stilSinds > 6000) return vgrOnderbreek(r, "De microfoon werd uitgeschakeld (oproep of een andere app?).");
 }
 /* microfoonniveau (klein meterbalkje) */
 function vgrNiveau(r) {
@@ -268,14 +338,16 @@ async function vgrWaak(aan) {
 document.addEventListener("visibilitychange", () => { if (VGR.actief && document.visibilityState === "visible") { vgrWaak(true); if (VGR.actief.ctx && VGR.actief.ctx.state === "suspended") VGR.actief.ctx.resume().catch(() => { }); } });
 function vgrPauze() {
   const r = VGR.actief; if (!r || r.klaar) return;
-  try { if (!r.gepauzeerd) { r.rec.pause(); r.opgenomen += Date.now() - r.sinds; r.gepauzeerd = true; } else { r.rec.resume(); r.sinds = Date.now(); r.gepauzeerd = false; } } catch (e) { toast("Pauzeren lukt niet in deze browser."); }
+  if (r.onderbroken) return vgrVerder();   // 1.82: na een onderbreking = verder opnemen (nieuw stuk)
+  try { if (!r.gepauzeerd) { r.rec.pause(); r.opgenomen += Date.now() - r.sinds; r.gepauzeerd = true; } else { r.rec.resume(); r.sinds = Date.now(); r.laatsteData = Date.now(); r.gepauzeerd = false; } } catch (e) { toast("Pauzeren lukt niet in deze browser."); }
   vgrBalk(); render();
 }
 /* stoppen: alles samenvoegen en opladen (onderbroken = automatisch gestopt, wat er is blijft bewaard) */
 async function vgrStop(onderbroken) {
   const r = VGR.actief; if (!r || r.klaar) return; r.klaar = true;
   if (!r.gepauzeerd) r.opgenomen += Date.now() - r.sinds; r.gepauzeerd = true;
-  await new Promise(ok => { r.stoppen = ok; try { if (r.rec.state !== "inactive") r.rec.stop(); else ok(); } catch (e) { ok(); } setTimeout(ok, 4000); });
+  await new Promise(ok => { r.stoppen = ok; try { if (r.rec && r.rec.state !== "inactive") r.rec.stop(); else ok(); } catch (e) { ok(); } setTimeout(ok, 4000); });
+  try { r.stream && r.stream.getTracks().forEach(t => t.stop()); } catch (e) { } if (VGR.titel) { document.title = VGR.titel; VGR.titel = null; }
   await new Promise(ok => setTimeout(ok, 300));   // laatste stukje (dataavailable) eerst laten bewaren
   try { r.ctx && r.ctx.close(); } catch (e) { } vgrWaak(false); clearInterval(VGR.timer); VGR.timer = null;
   const duur = Math.round(r.opgenomen / 1000);
@@ -283,18 +355,20 @@ async function vgrStop(onderbroken) {
   if (!r.bytes) { await vgrWis(r.vid); vgrBalk(); render(); toast(onderbroken ? (r.onderbroken || "De opname werd onderbroken.") + " Er werd niets opgenomen." : "Er werd niets opgenomen.", 7000); return; }
   if (r.opslagOk) { await vgrMetaBewaar({ vid: r.vid, pid: r.pid, onderwerp: r.onderwerp, mime: r.mime, start: r.start, duur, bytes: r.bytes }); VGR.herstel[r.vid] = { vid: r.vid, pid: r.pid, onderwerp: r.onderwerp, mime: r.mime, start: r.start, duur, bytes: r.bytes }; }
   if (onderbroken) toast((r.onderbroken || "De opname werd onderbroken.") + " Wat er al opgenomen was (" + vgTijd(duur) + "), wordt nu opgeladen.", 9000);
-  const blob = new Blob(r.delen, { type: r.mime });
-  vgrBalk(); return vgrOpladen(r.vid, blob, r.mime, r.start, !r.opslagOk);
+  const blobs = Object.keys(r.delen).map(Number).sort((a, b) => a - b).map(sg => new Blob(r.delen[sg], { type: r.mime })).filter(b => b.size);
+  vgrBalk(); return vgrOpladen(r.vid, blobs, r.mime, r.start, !r.opslagOk);
 }
-async function vgrOpladen(vid, blob, mime, start, geenKopie) {
-  if (geenKopie) VGR.noodkopie = { vid, blob, mime, start };   // geen kopie op het toestel: in het geheugen houden tot het opladen lukt
+async function vgrOpladen(vid, blobs, mime, start, geenKopie) {
+  blobs = (Array.isArray(blobs) ? blobs : [blobs]).filter(b => b && b.size);
+  if (geenKopie) VGR.noodkopie = { vid, blobs, blob: new Blob(blobs, { type: mime }), mime, start };   // geen kopie op het toestel: in het geheugen houden tot het opladen lukt
   const v = S.vergaderingen && S.vergaderingen[vid];
   if (!v) { toast("De vergadering bestaat niet meer. De opname blijft op dit toestel bewaard.", 8000); render(); return; }
   if (!["concept", "mislukt"].includes(v.status) || (v.opname && v.status !== "mislukt")) { toast("Deze vergadering heeft al een opname. De nieuwe opname blijft op dit toestel bewaard (Vergaderingen › deze vergadering).", 9000); render(); return; }
   const d = new Date(start || Date.now()); const p2 = (n) => String(n).padStart(2, "0");
-  const naam = `opname ${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())} ${p2(d.getHours())}u${p2(d.getMinutes())}${vgrExt(mime)}`;
-  const f = new File([blob], naam, { type: String(mime || "").split(";")[0] || "audio/webm" });   // zonder ';codecs=…' (het Drive-script aanvaardt enkel type/subtype)
-  const ok = await vgOpnameOpladen(v, f, "microfoon");
+  const basis = `opname ${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())} ${p2(d.getHours())}u${p2(d.getMinutes())}`;
+  const type = String(mime || "").split(";")[0] || "audio/webm";   // zonder ';codecs=…' (het Drive-script aanvaardt enkel type/subtype)
+  const files = blobs.map((b, i) => new File([b], basis + (blobs.length > 1 ? ` deel ${i + 1}` : "") + vgrExt(mime), { type }));
+  const ok = await vgOpnameOpladen(v, files.length > 1 ? files : files[0], "microfoon");
   if (ok) { await vgrWis(vid); if (VGR.noodkopie && VGR.noodkopie.vid === vid) VGR.noodkopie = null; }
   else if (geenKopie) toast("Opladen mislukt en dit toestel kon geen kopie bewaren — laat dit venster open en probeer ‘Opnieuw opladen’.", 10000);
   render(); return ok;
@@ -322,13 +396,15 @@ function vgrBalk() {
     return;
   }
   if (r) {
-    const sleutel = "r:" + r.vid + ":" + r.gepauzeerd + ":" + !!r.klaar;
+    vgrWaakhond(r);   // 1.82
+    const sleutel = "r:" + r.vid + ":" + r.gepauzeerd + ":" + !!r.klaar + ":" + !!r.onderbroken;
     if (el.dataset.k !== sleutel) {
       el.dataset.k = sleutel;
       el.innerHTML = `<span class="vg-rec-dot${r.gepauzeerd ? " pauze" : ""}"></span><span class="vg-rec-t num"></span><span class="vg-rec-meter"><i></i></span><button type="button" class="vg-rec-ond" data-vg-goto="${r.vid}" title="Naar de vergadering">${esc(r.onderwerp || "Opname")}</button>
-        ${r.klaar ? `<span class="muted">Afronden…</span>` : `<button type="button" class="btn sm" data-vg-act="rec-pauze">${r.gepauzeerd ? "▶ Verder" : "❚❚ Pauze"}</button><button type="button" class="btn sm primary vg-rec-stop" data-vg-act="rec-stop">■ Stop &amp; opladen</button>`}`;
+        ${r.klaar ? `<span class="muted">Afronden…</span>` : r.onderbroken ? `<button type="button" class="btn sm primary" data-vg-act="rec-pauze">● Verder opnemen</button><button type="button" class="btn sm vg-rec-stop" data-vg-act="rec-stop">■ Stop &amp; opladen</button>` : `<button type="button" class="btn sm" data-vg-act="rec-pauze">${r.gepauzeerd ? "▶ Verder" : "❚❚ Pauze"}</button><button type="button" class="btn sm primary vg-rec-stop" data-vg-act="rec-stop">■ Stop &amp; opladen</button>`}`;
+      el.classList.toggle("vg-rec-onderbroken", !!r.onderbroken);
     }
-    el.querySelector(".vg-rec-t").textContent = vgTijd(vgrDuur(r)) + (r.gepauzeerd ? " · gepauzeerd" : r.stil ? " · ⚠ geen geluid van de microfoon (scherm vergrendeld of oproep?)" : "");
+    el.querySelector(".vg-rec-t").textContent = r.onderbroken ? "⚠ ONDERBROKEN — " + vgTijd(vgrDuur(r)) + " opgenomen" : vgTijd(vgrDuur(r)) + (r.gepauzeerd ? " · gepauzeerd" : r.stil ? " · ⚠ geen geluid van de microfoon (scherm vergrendeld of oproep?)" : "");
     const m = el.querySelector(".vg-rec-meter i"); if (m) m.style.width = Math.round((r.gepauzeerd || !r.niveau ? 0 : r.niveau()) * 100) + "%";
   } else {
     const [id, u] = up; const v = S.vergaderingen && S.vergaderingen[id]; const sleutel = "u:" + id;
@@ -339,14 +415,17 @@ function vgrBalk() {
 /* paneel in de vergadering (geen opname): rechtstreeks opnemen, of een onafgewerkte opname van dit toestel opladen */
 function vgrPaneel(v) {
   const r = VGR.actief && VGR.actief.vid === v.id ? VGR.actief : null; const h = VGR.herstel[v.id]; const nood = VGR.noodkopie && VGR.noodkopie.vid === v.id;
-  if (r) return `<div class="vg-rec-paneel"><div class="vg-rec-groot"><span class="vg-rec-dot${r.gepauzeerd ? " pauze" : ""}"></span><b>${r.gepauzeerd ? "Gepauzeerd" : "Opname loopt"}</b> <span class="num">${vgTijd(vgrDuur(r))}</span></div>
+  if (r && r.onderbroken) return `<div class="vg-rec-paneel vg-rec-stuk" style="border:2px solid var(--crit);border-radius:14px;padding:16px;background:color-mix(in srgb,var(--crit) 8%,transparent)"><div class="vg-rec-groot"><b style="color:var(--crit)">⚠ Opname onderbroken</b> <span class="num">${vgTijd(vgrDuur(r))}</span></div>
+    <p style="margin:6px 0 12px">${esc(r.onderbroken)} Wat al opgenomen was, blijft bewaard${r.opslagOk ? " (ook op dit toestel)" : ""}. Neem verder op: het nieuwe stuk komt bij dezelfde vergadering en de stukken worden één verslag.</p>
+    <div class="actions"><button class="btn primary" data-vg-act="rec-pauze">● Verder opnemen</button><button class="btn vg-rec-stop" data-vg-act="rec-stop">■ Stoppen en opladen</button><button class="btn ghost danger" data-vg-act="rec-weg">Weggooien</button></div></div>`;
+  if (r) return `<div class="vg-rec-paneel"><div class="vg-rec-groot"><span class="vg-rec-dot${r.gepauzeerd ? " pauze" : ""}"></span><b>${r.gepauzeerd ? "Gepauzeerd" : "Opname loopt"}</b> <span class="num">${vgTijd(vgrDuur(r))}</span>${r.seg > 1 ? ` <small class="muted">stuk ${r.seg}</small>` : ""}</div>
     <p class="muted" style="margin:6px 0 12px">Laat dit venster open${/Mobi|Android|iPhone|iPad/i.test(navigator.userAgent) ? " en het scherm aan (niet vergrendelen)" : ""}. Je mag wel naar andere schermen van het Planbord gaan: de balk onderaan blijft staan.${r.opslagOk ? "" : " <b>Let op:</b> dit toestel kan geen reservekopie bewaren — sluit de browser niet voor het opladen klaar is."}</p>
     <div class="actions"><button class="btn primary vg-rec-stop" data-vg-act="rec-stop">■ Stoppen en opladen</button><button class="btn" data-vg-act="rec-pauze">${r.gepauzeerd ? "▶ Verder opnemen" : "❚❚ Pauze"}</button><button class="btn ghost danger" data-vg-act="rec-weg">Weggooien</button></div></div>`;
   if (h || nood) {
     const m = h || { duur: 0, bytes: VGR.noodkopie.blob.size, start: VGR.noodkopie.start };
     return `<div class="notice vg-rec-paneel" style="border-color:var(--warn)"><div><b>Onafgewerkte opname op dit toestel</b> — gestart ${esc(fmtLong(lokDag(new Date(m.start).toISOString())))} ${esc(lokUur(new Date(m.start).toISOString()))}${m.duur ? `, ${vgTijd(m.duur)}` : ""} (${vgrMb(m.bytes || 0)}). Ze werd nog niet (volledig) opgeladen.</div>
-      ${v.opname && v.status !== "mislukt" ? `<p class="muted" style="margin:6px 0 0">Deze vergadering heeft intussen al een opname; deze kopie kan je weggooien.</p>` : ""}
-      <div class="actions" style="margin-top:10px">${v.opname && v.status !== "mislukt" ? "" : `<button class="btn primary" data-vg-act="rec-herstel" data-id="${v.id}">Opnieuw opladen</button>`}<button class="btn ghost danger" data-vg-act="rec-herstel-weg" data-id="${v.id}">Weggooien</button></div></div>`;
+      ${v.opname && v.status !== "mislukt" ? `<p style="margin:6px 0 0">Deze vergadering heeft al een opname${v.opname.duur_sec ? ` van ${vgTijd(Math.round(v.opname.duur_sec))}` : ""}. Is deze kopie langer of vollediger? Laad ze dan op als een nieuwe vergadering, of bewaar ze eerst als bestand.</p>` : ""}
+      <div class="actions" style="margin-top:10px">${v.opname && v.status !== "mislukt" ? `<button class="btn primary" data-vg-act="rec-herstel-nieuw" data-id="${v.id}">Opladen als nieuwe vergadering</button>` : `<button class="btn primary" data-vg-act="rec-herstel" data-id="${v.id}">Opnieuw opladen</button>`}<button class="btn" data-vg-act="rec-herstel-dl" data-id="${v.id}">⤓ Bewaren als bestand</button><button class="btn ghost danger" data-vg-act="rec-herstel-weg" data-id="${v.id}">Weggooien</button></div></div>`;
   }
   if (v.opname && v.status !== "mislukt") return "";
   if (!vgrKan()) return `<p class="muted" style="margin-top:0">Rechtstreeks opnemen kan niet in deze browser — laad hieronder een opname op.</p>`;
@@ -745,10 +824,23 @@ document.addEventListener("click", async (e) => {
   if (a === "rec-stop") return vgrStop(false);
   if (a === "rec-weg") return vgrAnnuleer();
   if (a === "rec-herstel" && v) {
-    if (VGR.noodkopie && VGR.noodkopie.vid === v.id) { const n = VGR.noodkopie; return vgrOpladen(v.id, n.blob, n.mime, n.start, true); }
-    try { const m = VGR.herstel[v.id]; const b = await vgrHerstelBlob(v.id); if (!b.size) { toast("Deze kopie is leeg."); return; } return vgrOpladen(v.id, b, m.mime, m.start, false); } catch (x2) { toast("De kopie op dit toestel kon niet gelezen worden: " + ((x2 && x2.message) || x2), 8000); return; }
+    if (VGR.noodkopie && VGR.noodkopie.vid === v.id) { const n = VGR.noodkopie; return vgrOpladen(v.id, n.blobs || [n.blob], n.mime, n.start, true); }
+    try { const m = VGR.herstel[v.id]; const l = await vgrHerstelBlobs(v.id); if (!l.some(b => b.size)) { toast("Deze kopie is leeg."); return; } return vgrOpladen(v.id, l, m.mime, m.start, false); } catch (x2) { toast("De kopie op dit toestel kon niet gelezen worden: " + ((x2 && x2.message) || x2) + " Probeer ‘Bewaren als bestand’.", 9000); return; }
   }
-  if (a === "rec-wees-dl") { const vid = el.dataset.vid; try { const m = VGR.herstel[vid] || {}; const b = await vgrHerstelBlob(vid); const d = new Date(m.start || Date.now()); const l = document.createElement("a"); l.href = URL.createObjectURL(b); l.download = "opname " + d.toISOString().slice(0, 16).replace("T", " ").replace(":", "u") + vgrExt(m.mime || b.type); document.body.appendChild(l); l.click(); setTimeout(() => { URL.revokeObjectURL(l.href); l.remove(); }, 2000); } catch (x2) { toast("Downloaden mislukt: " + ((x2 && x2.message) || x2), 7000); } return; }
+  if (a === "rec-herstel-dl" && v) { try { await vgrDownload(v.id); } catch (x2) { toast("Bewaren mislukt: " + ((x2 && x2.message) || x2), 8000); } return; }
+  if (a === "rec-herstel-nieuw" && v) {   // 1.82: de kopie hoort bij een vergadering die al een (onvolledige) opname heeft → als nieuwe vergadering opladen
+    const m = VGR.herstel[v.id] || {}; let l;
+    try { l = (VGR.noodkopie && VGR.noodkopie.vid === v.id) ? VGR.noodkopie.blobs : await vgrHerstelBlobs(v.id); } catch (x2) { toast("De kopie op dit toestel kon niet gelezen worden: " + ((x2 && x2.message) || x2) + " Probeer ‘Bewaren als bestand’.", 9000); return; }
+    if (!l.some(b => b.size)) { toast("Deze kopie is leeg."); return; }
+    if (!confirm(`Een nieuwe vergadering "${v.onderwerp} (opname van dit toestel)" maken en deze kopie daar opladen? De bestaande vergadering blijft zoals ze is.`)) return;
+    el.disabled = true;
+    let nv; try { nv = await dbInsert("vergaderingen", { project_id: v.project_id, onderwerp: (v.onderwerp + " (opname van dit toestel)").slice(0, 200), datum: v.datum, tijd: v.tijd || null, deelnemers: v.deelnemers || [], agenda: v.agenda || [], controleur: v.controleur || null }); } catch (x2) { el.disabled = false; return; }
+    S.vergaderingen[nv.id] = nv; VG.open = nv.id; render();
+    const ok = await vgrOpladen(nv.id, l, m.mime || (l[0] && l[0].type), m.start, false);
+    if (ok) { await vgrWis(v.id); if (VGR.noodkopie && VGR.noodkopie.vid === v.id) VGR.noodkopie = null; }
+    render(); return;
+  }
+  if (a === "rec-wees-dl") { try { await vgrDownload(el.dataset.vid); } catch (x2) { toast("Downloaden mislukt: " + ((x2 && x2.message) || x2), 7000); } return; }
   if (a === "rec-wees-weg") { if (!confirm("Deze opname op dit toestel weggooien? Ze kan niet hersteld worden.")) return; await vgrWis(el.dataset.vid); vgrBalk(); return; }
   if (a === "rec-herstel-weg" && v) { if (!confirm("De onafgewerkte opname op dit toestel weggooien? Ze kan niet hersteld worden.")) return; if (VGR.noodkopie && VGR.noodkopie.vid === v.id) VGR.noodkopie = null; await vgrWis(v.id); render(); return; }
   if (a === "volgende") return vgVolgende(el.dataset.pid, id || null);

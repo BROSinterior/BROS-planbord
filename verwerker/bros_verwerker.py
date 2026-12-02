@@ -48,7 +48,7 @@ import urllib.request
 import uuid as uuidlib
 from datetime import datetime, timezone
 
-VERSIE = "1.81.0"
+VERSIE = "1.82.0"
 # vaktermen die het spraakmodel als woordenschat meekrijgt (aan te passen in config.json › "woordenlijst")
 WOORDENLIJST = ["werf", "werfbezoek", "werfvergadering", "meetstaat", "offerte", "meerwerk", "minwerk", "vordering", "oplevering",
                 "schrijnwerker", "aannemer", "bouwheer", "ontwerp", "plannen", "maatwerk", "Planbord"]
@@ -559,6 +559,34 @@ class Audio:
         u, m, s = tijden[-1]
         return int(u) * 3600 + int(m) * 60 + float(s)
 
+    def samenvoegen(self, stukken, doel, map_):
+        """1.82: stukken van één opname na elkaar zetten tot één m4a. Elk stuk eerst apart naar WAV (een stuk dat abrupt stopte,
+        bv. bij een oproep, wordt gelezen tot waar het geluid goed is); een onleesbaar of leeg stuk wordt overgeslagen."""
+        wavs = []
+        for i, sp in enumerate(stukken):
+            w = os.path.join(map_, "stuk-%02d.wav" % (i + 1))
+            rc, _, err = self.run([self.cfg["ffmpeg"], "-nostdin", "-y", "-v", "error", "-err_detect", "ignore_err", "-i", sp, "-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", w])
+            if os.path.exists(w) and os.path.getsize(w) > 16000 * 2:   # minstens ~1 seconde geluid
+                wavs.append(w)
+            elif os.path.exists(w):
+                os.remove(w)
+        if not wavs:
+            raise Fout("Geen enkel stuk van deze opname bevat leesbaar geluid.", opnieuw=False)
+        cmd = [self.cfg["ffmpeg"], "-nostdin", "-y", "-v", "error"]
+        for w in wavs:
+            cmd += ["-i", w]
+        cmd += ["-filter_complex", "".join("[%d:a]" % i for i in range(len(wavs))) + "concat=n=%d:v=0:a=1[a]" % len(wavs), "-map", "[a]",
+                "-ac", "1", "-c:a", "aac", "-b:a", "96k", "-movflags", "+faststart", doel]
+        rc, _, err = self.run(cmd)
+        for w in wavs:
+            try:
+                os.remove(w)
+            except OSError:
+                pass
+        if rc != 0 or not os.path.exists(doel):
+            raise Fout("De stukken van de opname konden niet samengevoegd worden (ffmpeg).", (err or "")[-800:], opnieuw=False)
+        return len(wavs)
+
     def naar_wav(self, bron, doel):
         rc, _, err = self.run([self.cfg["ffmpeg"], "-nostdin", "-y", "-v", "error", "-i", bron, "-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", doel])
         if rc != 0:
@@ -988,7 +1016,40 @@ class Verwerking:
         if vrij < nodig:
             raise Fout("Te weinig vrije schijfruimte op de verwerkingscomputer (%.1f GB vrij, %.1f GB nodig)." % (vrij, nodig), opnieuw=True)
         delen = op.get("delen") or []
-        if not self.v.get("inbox_leeg") and delen:
+        # 1.82: een opname in stukken (onderbroken door een oproep en verder opgenomen): elk stuk is een eigen bestand;
+        # ze worden na elkaar gezet tot één opname (m4a). Zonder veld 'segment' = één stuk, zoals vroeger.
+        stukken_nrs = sorted({int(d.get("segment") or 1) for d in delen})
+        samengevoegd = len(stukken_nrs) > 1
+        if samengevoegd:
+            pad = os.path.join(self.map, "origineel.m4a")
+            if self.staat.get("origineel_ok") and os.path.exists(pad):
+                return pad
+        if not self.v.get("inbox_leeg") and delen and samengevoegd:
+            stukken = []
+            for sg in stukken_nrs:
+                sp = os.path.join(self.map, "stuk-%02d%s" % (sg, ext))
+                with open(sp, "wb") as uit:
+                    for d in [x for x in delen if int(x.get("segment") or 1) == sg]:
+                        n = delen.index(d)
+                        self.zet("opname ophalen %d/%d" % (n + 1, len(delen)), 0.02 * n / len(delen))
+                        tmp = sp + ".deel"
+                        info = self.sb.download(d["pad"], tmp)
+                        if info["sha256"] != d["sha256"] or info["bytes"] != int(d["grootte"]):
+                            os.remove(tmp)
+                            raise Fout("Uploaddeel %d is beschadigd (controlegetal klopt niet). Laad de opname opnieuw op." % (n + 1), d["pad"], opnieuw=False)
+                        with open(tmp, "rb") as f:
+                            shutil.copyfileobj(f, uit, 1024 * 1024)
+                        os.remove(tmp)
+                stukken.append(sp)
+            self.zet("stukken samenvoegen (%d)" % len(stukken), 0.025)
+            self.audio.samenvoegen(stukken, pad, self.map)
+            for sp in stukken:
+                try:
+                    os.remove(sp)
+                except OSError:
+                    pass
+            self.waarschuwingen.append("Deze opname bestond uit %d stukken (onderbroken en verder opgenomen); ze werden na elkaar gezet." % len(stukken))
+        elif not self.v.get("inbox_leeg") and delen:
             with open(pad, "wb") as uit:
                 for n, d in enumerate(delen):
                     self.zet("opname ophalen %d/%d" % (n + 1, len(delen)), 0.02 * n / len(delen))
@@ -1002,13 +1063,20 @@ class Verwerking:
                     os.remove(tmp)
         elif self.v.get("drive_file_id") and self.drive.actief():
             self.zet("opname ophalen van Drive", 0.0)
-            self.drive.download(self.v["id"], pad, int(op.get("grootte") or 0), lambda x: self.zet("opname ophalen van Drive", 0.02 * x))
+            grootte = int(op.get("grootte") or 0)
+            if samengevoegd:   # op Drive staat de samengevoegde opname: andere grootte dan de som van de stukken
+                j = self.drive.call(self.v["id"], "info", file_id=self.v["drive_file_id"])
+                if not j.get("ok"):
+                    raise Fout("Drive: " + j.get("error", "het origineel is niet gevonden"), opnieuw=True)
+                grootte = int(j.get("size") or 0)
+            self.drive.download(self.v["id"], pad, grootte, lambda x: self.zet("opname ophalen van Drive", 0.02 * x))
             if self.v.get("drive_md5") and md5_van(pad) != self.v["drive_md5"]:
                 raise Fout("Het origineel op Drive komt niet overeen met het controlegetal.", opnieuw=True)
         else:
             raise Fout("De opname is niet meer beschikbaar (geen uploaddelen en geen kopie op Drive).", opnieuw=False)
-        if os.path.getsize(pad) != int(op.get("grootte") or -1):
+        if not samengevoegd and os.path.getsize(pad) != int(op.get("grootte") or -1):
             raise Fout("De opgehaalde opname is niet volledig.", opnieuw=True)
+        self.staat["samengevoegd"] = samengevoegd
         self.staat["origineel_ok"] = True
         self.staat["md5"] = md5_van(pad)
         self.bewaar()
@@ -1094,7 +1162,10 @@ class Verwerking:
                 self.waarschuwingen.append("Geen Drive-script ingesteld op de verwerkingscomputer: het origineel blijft in de opslag van het Planbord.")
             else:
                 self.zet("origineel naar de projectmap (Drive)", 0.72)
-                r = self.drive.upload(self.v["id"], orig, op.get("naam") or ("opname" + os.path.splitext(orig)[1]), op.get("mime") or "application/octet-stream",
+                naam, mime = op.get("naam") or ("opname" + os.path.splitext(orig)[1]), op.get("mime") or "application/octet-stream"
+                if self.staat.get("samengevoegd"):   # 1.82: de stukken samen als één m4a
+                    naam, mime = re.sub(r"\s+deel\s+\d+$", "", os.path.splitext(naam)[0]) + ".m4a", "audio/mp4"
+                r = self.drive.upload(self.v["id"], orig, naam, mime,
                                       self.staat["md5"], lambda x: self.zet("origineel naar de projectmap (Drive)", 0.72 + 0.06 * x))
                 if r.get("geen_map"):
                     self.waarschuwingen.append("Dit project heeft nog geen projectmap op Drive: het origineel blijft in de opslag van het Planbord. Koppel de map en verwerk opnieuw om het te verplaatsen.")

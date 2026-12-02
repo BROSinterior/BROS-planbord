@@ -2,6 +2,14 @@
 
 De nieuwste versie staat bovenaan. (Vanaf 1.48 houdt `version.json` enkel de laatste versie bij; het Planbord vraagt dat bestand elke 5 minuten op.)
 
+## 1.82.0 — 2026-12-02 (verwerkingscomputer bijwerken, pushen; geen databasescript)
+
+**Opnemen met de telefoon: niets meer kwijt bij een oproep of een vergrendeld scherm.** Aanleiding: een opname van 42 minuten stopte bij een oproep na 3 minuten, terwijl de teller op de iPhone gewoon doorliep.
+- **Bewaking tijdens het opnemen.** Komt er 15 seconden geen geluid meer binnen, valt de microfoon weg of wordt ze uitgeschakeld (oproep, vergrendeld scherm, andere app), dan is de opname *onderbroken*. De teller stopt dan, de balk onderaan wordt rood en knippert, de telefoon trilt en de venstertitel waarschuwt.
+- **Verder opnemen** start een nieuw stuk bij dezelfde vergadering. Bij het stoppen gaan alle stukken samen naar het Planbord, en de verwerkingscomputer zet ze na elkaar tot één opname en één verslag. Een stuk dat abrupt stopte, wordt gelezen tot waar het geluid goed is.
+- **Kopie op het toestel redden.** Bij een onafgewerkte opname staan nu altijd de knoppen "⤓ Bewaren als bestand" en, als de vergadering al een (kortere) opname heeft, "Opladen als nieuwe vergadering".
+- **Waarschuwing** bij een rechtstreekse opname die veel korter is dan de tijd tussen het begin van de vergadering en het opladen.
+
 ## 1.81.1 — 2026-11-27 (enkel pushen)
 
 **Bankdossier in het klantenportaal: ook de posten.** De vorderingsstaat "voor de bank" (per factuur en in het volledige bankdossier) toont onder elk lot nu alle posten van de meetstaat, telkens met de basis, de vorige facturen, deze factuur, het cumulatief en wat nog rest. Tot nu toe stonden er enkel de loten, behalve bij een factuur die per post opgemaakt was.
