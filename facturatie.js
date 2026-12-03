@@ -11,7 +11,7 @@ const gkOpenIds = (pid) => new Set(gkOf(pid).filter(g => g.status === "open" && 
 const gkKandidaat = (r) => msTelt(r) && !r.akkoord_op && (r.status === "offerte" || isMw(r)) && !gkOpenIds(r.project_id).has(r.id);
 const gkSnapshot = (r) => ({ id: r.id, lot: r.lot, code: r.code, omschrijving: r.omschrijving, locatie: r.locatie || "", hoeveelheid: Number(r.hoeveelheid) || 0, eenheid: r.eenheid, prijs: Math.round(msVerkoopEP(r) * 100) / 100, totaal: Math.round(rowSigned(r) * 100) / 100, btw: Number(r.btw) || 0, status: r.status });
 function vGoedkeuringen(p) {
-  const gs = gkOf(p.id).filter(g => g.soort !== "overeenkomst"); if (!gs.length) return "";   // overeenkomsten staan bij Dossier
+  const gs = gkOf(p.id).filter(g => g.soort !== "overeenkomst" && g.soort !== "productie"); if (!gs.length) return "";   // overeenkomsten staan bij Dossier, productietekeningen bij Ontwerp › Productie (1.84)
   const klanten = contactsOf(p.id).filter(x => ["bouwheer", "contactpersoon"].includes(x.rol) && x.c.user_id);
   return `<div class="panel" style="margin-bottom:16px"><div class="panel-head"><div><h3>Goedkeuringen door de klant</h3><div class="muted" style="font-size:12px;margin-top:2px">${klanten.length ? `Zichtbaar in het portaal voor ${klanten.map(x => esc(x.c.naam)).join(", ")}.` : `<span style="color:var(--warn)">Nog niemand van dit project heeft portaal-toegang (Dossier › Contacten).</span>`}</div></div></div>
     <div class="tw"><table class="t"><thead><tr><th>Voorstel</th><th>Voorgelegd</th><th>Reageren vóór</th><th class="r">Excl. btw</th><th class="r">Incl. btw</th><th>Status</th><th>Beslist</th><th></th></tr></thead><tbody>
@@ -84,7 +84,7 @@ function gkAanLabel(c, rol, extra) {
     : !c.user_id ? `<small class="muted" style="display:block">Geen portaaltoegang: krijgt de pdf per mail, maar kan de ontvangst niet bevestigen in het portaal</small>` : "";
   return `<span>${esc(c.naam)}${c.bedrijf && c.bedrijf !== c.naam ? ` <small class="muted">· ${esc(c.bedrijf)}</small>` : ""} <small class="muted">· ${esc(rol ? CONTACT_ROL[rol] || rol : CONTACT_SOORT[c.soort] || c.soort)}</small>${extra ? ` <small style="color:var(--accent)">${extra}</small>` : ""}${w}</span>`;
 }
-function gkAanBlok(pid, uitsluiten, zichtbaar) {
+function gkAanBlok(pid, uitsluiten, zichtbaar, uitleg) {   // 1.84: uitleg = eigen tekst onder de lijst (productietekeningen)
   const weg = new Set(uitsluiten || []);
   const op = gkAanOpProject(pid).filter(x => !weg.has(x.c.id));
   const opIds = new Set(contactsOf(pid).map(x => x.c.id));
@@ -94,7 +94,7 @@ function gkAanBlok(pid, uitsluiten, zichtbaar) {
     ${op.length ? "" : `<p class="muted" id="gk_aan_leeg" style="font-size:12px;margin:4px 0 0">Er staat nog geen aannemer op dit project — voeg er hieronder een toe.</p>`}
     <select id="gk_aan_extra" style="margin-top:8px;max-width:420px"><option value="">+ Andere aannemer toevoegen…</option>${anderen.map(c => `<option value="${c.id}">${esc(c.naam)}${c.bedrijf && c.bedrijf !== c.naam ? " – " + esc(c.bedrijf) : ""} (${esc(CONTACT_SOORT[c.soort] || c.soort)})</option>`).join("")}<option value="__nieuw">Nieuw contact (externe partij)…</option></select>
     <div id="gk_aan_nieuw" style="display:none;margin-top:8px;gap:8px;flex-wrap:wrap"><input id="gk_aan_nnaam" placeholder="Naam (bedrijf of persoon)" style="flex:1;min-width:180px"><input id="gk_aan_nmail" type="email" placeholder="E-mailadres" style="flex:1;min-width:180px"></div>
-    <small class="muted">Na de goedkeuring door de klant krijgen zij een bevestiging in pdf (zonder prijzen) per mail en in het aannemersportaal. Een aannemer die nog niet op het project staat, wordt eraan gekoppeld als aannemer.</small></div>`;
+    <small class="muted">${uitleg ? esc(uitleg) : "Na de goedkeuring door de klant krijgen zij een bevestiging in pdf (zonder prijzen) per mail en in het aannemersportaal. Een aannemer die nog niet op het project staat, wordt eraan gekoppeld als aannemer."}</small></div>`;
 }
 function gkAanBlokInit(pid) {
   const sel = $("#gk_aan_extra"); if (!sel) return;
@@ -154,7 +154,7 @@ function gkAanSectie(g) {
       : `<p class="muted" style="margin:0;font-size:12px">Nog geen aannemer gekoppeld${g.status === "akkoord" ? " — dit voorstel werd goedgekeurd vóór versie 1.76 of zonder aannemer. Voeg er een toe om de bevestiging te maken en te versturen." : "."}</p>`}
     <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">
       ${["open", "akkoord"].includes(g.status) ? `<button type="button" class="btn ghost sm" data-act="gk-aann" data-id="${g.id}">+ Aannemer toevoegen</button>` : ""}
-      ${g.bevestiging_drive_id ? (doc && doc.url ? `<a class="btn ghost sm" href="${esc(doc.url)}" target="_blank" rel="noopener">Bevestiging (pdf)</a>` : `<span class="muted" style="font-size:12px">Bevestiging bewaard in Documenten/Meerwerk</span>`) : g.status === "akkoord" && ids.length ? `<button type="button" class="btn ghost sm" data-act="gk-bev" data-id="${g.id}">Bevestiging nu maken en mailen</button>` : ""}
+      ${g.bevestiging_drive_id ? (doc && doc.url ? `<a class="btn ghost sm" href="${esc(doc.url)}" target="_blank" rel="noopener">Bevestiging (pdf)</a>` : `<span class="muted" style="font-size:12px">Bevestiging bewaard in ${g.soort === "productie" ? "de projectmap (…/Goedgekeurd)" : "Documenten/Meerwerk"}</span>`) : g.status === "akkoord" && ids.length ? `<button type="button" class="btn ghost sm" data-act="gk-bev" data-id="${g.id}">Bevestiging nu maken en mailen</button>` : ""}
       ${nietGemeld ? `<button type="button" class="btn ghost sm" data-act="gk-mwmail" data-id="${g.id}">Mail nu versturen</button>` : ""}
     </div>${g.bevestiging_sha ? `<small class="muted" style="display:block;margin-top:6px">Controlecode (SHA-256): <span class="num">${esc(g.bevestiging_sha)}</span></small>` : ""}</div>`;
 }
@@ -204,6 +204,7 @@ const mwPdfTekst = (t) => typeof ovTxt === "function" ? ovTxt(t) : String(t == n
 /** inhoud die de controlecode bepaalt (zonder prijzen): wat de klant goedkeurde en wanneer/door wie */
 const mwCanon = (g) => JSON.stringify({ id: g.id, project_id: g.project_id, titel: g.titel || "", toelichting: g.toelichting || "", posten: (g.posten || []).map(x => [x.code || "", x.omschrijving || "", x.locatie || "", Number(x.hoeveelheid) || 0, x.eenheid || "", x.status || ""]), beslist_op: g.beslist_op, beslist_naam: g.beslist_naam || "", beslist_email: g.beslist_email || "", beslist_ip: g.beslist_ip || "", opmerking: g.opmerking || "" });
 async function mwBevestiging(gid, stil) {
+  if (S.goedkeuringen[gid]?.soort === "productie" && typeof ptBevestiging === "function") return ptBevestiging(gid, stil);   // 1.84: goedgekeurde productietekening (productie.js)
   const g = S.goedkeuringen[gid]; const p = g && S.projecten[g.project_id];
   if (!g || !p || g.soort !== "meerwerk" || g.status !== "akkoord" || g.bevestiging_drive_id || MW_BEZIG.has(gid)) return;
   if (!(g.aannemers || []).length) { if (!stil) toast("Koppel eerst een aannemer aan dit meerwerk."); return; }
@@ -292,7 +293,7 @@ async function mwBevestiging(gid, stil) {
    een bevestiging waarvan de mail mislukte, wordt per sessie één keer opnieuw gemaild */
 function mwAuto() {
   if (!mwKlaar() || !S.me || !["beheer", "medewerker"].includes(S.me.role) || !driveReady()) return;
-  Object.values(S.goedkeuringen || {}).filter(g => g.soort === "meerwerk" && g.status === "akkoord" && (g.aannemers || []).length).forEach(g => {
+  Object.values(S.goedkeuringen || {}).filter(g => (g.soort === "meerwerk" || (g.soort === "productie" && typeof ptBevestiging === "function")) && g.status === "akkoord" && (g.aannemers || []).length).forEach(g => {   // 1.84: ook goedgekeurde productietekeningen
     if (!g.bevestiging_drive_id) { if (!(g.bevestiging_op && Date.now() - new Date(g.bevestiging_op).getTime() < 10 * 60000)) mwBevestiging(g.id, true); return; }
     if (!MW_GEMAILD.has(g.id) && Date.now() - new Date(g.bevestiging_op || 0).getTime() > 5 * 60000 && gkAanOf(g.id).some(a => !a.gemeld_op && S.contacten[a.contact_id]?.email)) { MW_GEMAILD.add(g.id); mwMail(g.id, true); }
   });

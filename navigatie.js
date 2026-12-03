@@ -33,7 +33,7 @@ function gsmBalk() {
 }
 
 /* ---------- projectpagina: groepen ---------- */
-const PROJ_GROEPEN = [["werk", "Werk", ["intern", "taken", "info", "planning", "uren"]], ["ontwerp", "Ontwerp", ["ontwerp", "tekenen", "renders", "keuzes"]], ["geld", "Financieel", ["meetstaat", "facturatie"]], ["werf", "Werf", ["werf", "naservice", "vragen"]], ["dossier", "Dossier", ["dossier", "vergaderingen", "notities"]]];
+const PROJ_GROEPEN = [["werk", "Werk", ["intern", "taken", "info", "planning", "uren"]], ["ontwerp", "Ontwerp", ["ontwerp", "productie", "tekenen", "renders", "keuzes"]], ["geld", "Financieel", ["meetstaat", "facturatie"]], ["werf", "Werf", ["werf", "naservice", "vragen"]], ["dossier", "Dossier", ["dossier", "vergaderingen", "notities"]]];
 const projGroepVan = (k) => (PROJ_GROEPEN.find(g => g[2].includes(k)) || PROJ_GROEPEN[0])[0];
 /** tabs = [[sleutel, label met teller]] zoals app.js ze opbouwt → groepen + tabbladen van de actieve groep */
 function projGroepNav(tabs) {

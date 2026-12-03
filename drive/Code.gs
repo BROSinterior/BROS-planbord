@@ -38,7 +38,8 @@ function doPost(e) {
     try { onderhoudZeker(); } catch (x) { }   // 1.48: de onderhoudstrigger bestaat (zonder dat iemand iets moet uitvoeren)
     if (body.action === "reset") return json(portaalReset(body));   // klantenportaal: "wachtwoord vergeten" — bewust zonder secret, stuurt enkel een mail naar een bestaande klantlogin
     if (body.action === "gkmail") return json(goedkeuringMail(body));
-    if (body.action === "mwmail") return json(meerwerkMail(body));
+    if (body.action === "mwmail") return json(meerwerkMail(body));   // 1.84: ook een goedgekeurde productietekening (zelfde weg naar de aannemer)
+    if (body.action === "productiemail") return json(productieMail(body));   // 1.84 (script 073): productietekeningen voorgelegd / goedgekeurd / geannuleerd
     if (body.action === "naservicemail") return json(naserviceMail(body));   // 1.77: naservice — meteen mailen na een melding/reactie in een portaal
     if (body.action === "oplevering") return json(opleveringActie(body));    // 1.77: pv van de definitieve oplevering (beheer)   // 1.76: goedgekeurd meer-/minderwerk → pdf-bevestiging aan de aannemer(s) // portaal (klant beslist) én Planbord: identiteit en rol via het meegestuurde login-token
     if (body.action === "voorstelmail") return json(voorstelMailAannemer(body)); // aannemersportaal: melding van een vraag/opmerking (token-gecontroleerd, aannemer)
@@ -548,9 +549,10 @@ function goedkeuringMail(body) {
    hier om ze te mailen, met de pdf in bijlage, naar de gekoppelde aannemer(s) die nog geen mail kregen (gemeld_op leeg). */
 function meerwerkMail(body) {
   const wie = caller(body.token);
-  const g = (pbAdmin("/rest/v1/goedkeuringen?id=eq." + uuid(body.id) + "&select=id,project_id,soort,status,titel,toelichting,posten,beslist_op,beslist_naam,bevestiging_drive_id", "get") || [])[0];
-  if (!g || g.soort !== "meerwerk") return { ok: false, error: "Meer-/minderwerk niet gevonden." };
-  if (g.status !== "akkoord") return { ok: false, error: "Dit meer-/minderwerk is niet (meer) goedgekeurd door de klant." };
+  const g = (pbAdmin("/rest/v1/goedkeuringen?id=eq." + uuid(body.id) + "&select=id,project_id,soort,status,titel,toelichting,posten,beslist_op,beslist_naam,bevestiging_drive_id,bestand_naam", "get") || [])[0];
+  if (!g || (g.soort !== "meerwerk" && g.soort !== "productie")) return { ok: false, error: "Meer-/minderwerk niet gevonden." };
+  const pt = g.soort === "productie";   // 1.84: goedgekeurde productietekening
+  if (g.status !== "akkoord") return { ok: false, error: pt ? "Deze productietekening is niet (meer) goedgekeurd door de klant." : "Dit meer-/minderwerk is niet (meer) goedgekeurd door de klant." };
   if (!g.bevestiging_drive_id) return { ok: false, error: "De bevestiging (pdf) is nog niet gemaakt." };
   const rijen = pbAdmin("/rest/v1/goedkeuring_aannemers?goedkeuring_id=eq." + g.id + "&gemeld_op=is.null&select=id,contact_id", "get") || [];
   if (!rijen.length) return { ok: true, naar: [], zonder: [] };
@@ -574,6 +576,7 @@ function meerwerkMail(body) {
     const naam = c.contactpersoon || c.naam;
     const portaal = c.user_id ? "<p>Bevestig in het aannemersportaal dat je het ontvangen hebt (knop <b>Ontvangen</b>); de pdf staat daar ook onder Documenten.</p><p style=\"margin:24px 0\"><a href=\"" + PORTAAL.URL_AANNEMER + "\" style=\"background:#1B1E1C;color:#fff;text-decoration:none;padding:12px 20px;border-radius:8px;font-weight:600;display:inline-block\">Naar het aannemersportaal</a></p>"
       : "<p>Bevestig je graag de ontvangst door op deze mail te antwoorden?</p>";
+    if (pt) { const m = productieAannemerMail(g, naam, proj, adres, wanneer, c.user_id, wie); portaalMail(email, m.onderwerp, m.tekst, m.html, [pdf]); pbAdmin("/rest/v1/goedkeuring_aannemers?id=eq." + r.id, "patch", { gemeld_op: new Date().toISOString() }); naar.push(email); continue; }
     const html = "<div style=\"font-family:Helvetica,Arial,sans-serif;font-size:15px;line-height:1.5;color:#1B1E1C;max-width:720px\"><p>Beste " + H(naam) + ",</p><p>De klant heeft het volgende <b>meer-/minderwerk goedgekeurd</b> voor <b>" + H(proj) + "</b>" + (adres ? " (" + H(adres) + ")" : "") + ". Jij voert het uit.</p>"
       + "<p><b>" + H(g.titel) + "</b>" + (wanneer ? "<br><span style=\"color:#767D78;font-size:13px\">Goedgekeurd door " + H(g.beslist_naam) + " op " + H(wanneer) + "</span>" : "") + "</p>" + (g.toelichting ? "<p style=\"white-space:pre-line\">" + H(g.toelichting) + "</p>" : "") + tabel
       + "<p style=\"margin-top:18px\">In bijlage vind je de <b>bevestiging in pdf</b> met de volledige goedkeuring door de klant (naam, login, tijdstip en controlecode). Ze vermeldt geen prijzen; de prijsafspraken met BROS blijven zoals overeengekomen.</p>" + portaal
@@ -585,6 +588,101 @@ function meerwerkMail(body) {
     naar.push(email);
   }
   return { ok: true, naar: naar, zonder: zonder };
+}
+/* =====================================================================
+   1.84 (script 073) — productietekeningen ter goedkeuring aan de klant
+   - productieMail "voorgelegd" (team): één mail per klant met de tekeningen die op zijn akkoord wachten.
+   - productieMail "beslist" (klant, na "Akkoord voor productie"): melding aan de projectleider (anders het algemene adres)
+     en een bevestiging aan de klant. Per goedkeuring hoogstens één keer.
+   - productieMail "geannuleerd" (beheer): de klant en de aannemers die de tekening al kregen, horen dat ze niet meer geldt.
+   - De goedgekeurde tekening zelf (pdf + akkoordpagina) gaat naar de aannemer via meerwerkMail (actie mwmail).
+   ===================================================================== */
+function productieAannemerMail(g, naam, proj, adres, wanneer, metLogin, wie) {
+  const tekening = g.bestand_naam || g.titel || "productietekening";
+  const portaal = metLogin ? "<p>Bevestig in het aannemersportaal dat je ze ontvangen hebt (knop <b>Ontvangen</b>); de tekening staat daar ook bij Documenten.</p><p style=\"margin:24px 0\"><a href=\"" + PORTAAL.URL_AANNEMER + "\" style=\"background:#1B1E1C;color:#fff;text-decoration:none;padding:12px 20px;border-radius:8px;font-weight:600;display:inline-block\">Naar het aannemersportaal</a></p>"
+    : "<p>Bevestig je graag de ontvangst door op deze mail te antwoorden?</p>";
+  const html = "<div style=\"font-family:Helvetica,Arial,sans-serif;font-size:15px;line-height:1.5;color:#1B1E1C;max-width:720px\"><p>Beste " + H(naam) + ",</p><p>De klant heeft de <b>productietekening goedgekeurd voor productie</b> voor <b>" + H(proj) + "</b>" + (adres ? " (" + H(adres) + ")" : "") + ".</p>"
+    + "<p><b>" + H(g.titel || tekening) + "</b><br><span style=\"color:#767D78;font-size:13px\">" + H(tekening) + (wanneer ? " · goedgekeurd door " + H(g.beslist_naam) + " op " + H(wanneer) : "") + "</span></p>" + (g.toelichting ? "<p style=\"white-space:pre-line\">" + H(g.toelichting) + "</p>" : "")
+    + "<p>In bijlage vind je de <b>goedgekeurde tekening</b> met op de laatste pagina de goedkeuring door de klant (naam, login, tijdstip en controlecode). Produceer volgens precies deze versie.</p>" + portaal
+    + "<p>Met vriendelijke groeten,<br>" + H(wie.name) + " — BROS</p></div>";
+  const tekst = "Beste " + naam + ",\n\nDe klant heeft de productietekening goedgekeurd voor productie voor " + proj + (adres ? " (" + adres + ")" : "") + ".\n\n" + (g.titel || tekening) + " (" + tekening + ")" + (wanneer ? " — goedgekeurd door " + g.beslist_naam + " op " + wanneer : "")
+    + "\n\nIn bijlage: de goedgekeurde tekening met de goedkeuring door de klant op de laatste pagina. Produceer volgens precies deze versie."
+    + (metLogin ? "\nBevestig de ontvangst in het aannemersportaal: " + PORTAAL.URL_AANNEMER : "\nBevestig je de ontvangst door op deze mail te antwoorden?") + "\n\n" + wie.name + " — BROS";
+  return { onderwerp: "Goedgekeurde productietekening · " + proj + " · " + (g.titel || tekening), tekst: tekst, html: html };
+}
+function productieMail(body) {
+  const wie = callerAny(body.token); const soort = String(body.soort || "");
+  if (["voorgelegd", "beslist", "geannuleerd"].indexOf(soort) < 0) return { ok: false, error: "Onbekende soort." };
+  if (soort === "voorgelegd" && wie.role !== "beheer" && wie.role !== "medewerker") return { ok: false, error: "Geen toegang." };
+  if (soort === "geannuleerd" && wie.role !== "beheer") return { ok: false, error: "Geen toegang." };
+  if (soort === "beslist" && wie.role !== "klant") return { ok: false, error: "Geen toegang." };
+  const ids = [].concat(body.ids || body.id || []).slice(0, 40).map(uuid);
+  if (!ids.length) return { ok: false, error: "Geen tekeningen." };
+  let gs = pbIn("/rest/v1/goedkeuringen?", "id", ids, "&soort=eq.productie&select=id,project_id,titel,toelichting,status,bestand_naam,bestand_sha256,voorgelegd_op,geldig_tot,beslist_op,beslist_door,beslist_naam,beslist_email,beslist_ip,annuleer_reden");
+  if (!gs.length) return { ok: false, error: "Productietekening niet gevonden." };
+  const pid = gs[0].project_id; if (gs.some(g => g.project_id !== pid)) return { ok: false, error: "Tekeningen van verschillende projecten." };
+  if (soort === "voorgelegd") gs = gs.filter(g => g.status === "open" && quotum("ptv:" + g.id, 3, 3600));
+  if (soort === "beslist") gs = gs.filter(g => g.status === "akkoord" && g.beslist_door === wie.id && eenmalig("ptb:" + g.id, 21600));
+  if (soort === "geannuleerd") gs = gs.filter(g => g.status === "geannuleerd" && eenmalig("pta:" + g.id, 21600));
+  if (!gs.length) return { ok: true, naar: [] };
+  const p = (pbAdmin("/rest/v1/projecten?id=eq." + pid + "&select=nummer,klant,naam,adres,gemeente,lead", "get") || [])[0] || {};
+  const projKlant = (p.klant || "") + (p.naam && p.naam !== p.klant ? " · " + p.naam : "");
+  const pcs = pbAdmin("/rest/v1/project_contacten?project_id=eq." + pid + "&rol=in.(bouwheer,contactpersoon)&select=contact_id", "get") || [];
+  const klanten = pcs.length ? pbIn("/rest/v1/contacten?", "id", pcs.map(x => x.contact_id), "&user_id=not.is.null&actief=eq.true&select=naam,contactpersoon,email").filter(c => c.email) : [];
+  const lead = p.lead ? (pbAdmin("/rest/v1/profiles?id=eq." + p.lead + "&select=name,email", "get") || [])[0] : null;
+  const wrap = (inner) => "<div style=\"font-family:Helvetica,Arial,sans-serif;font-size:15px;line-height:1.5;color:#1B1E1C;max-width:640px\">" + inner + "</div>";
+  const knop = (url, t) => "<p style=\"margin:24px 0\"><a href=\"" + url + "\" style=\"background:#1B1E1C;color:#fff;text-decoration:none;padding:12px 20px;border-radius:8px;font-weight:600;display:inline-block\">" + t + "</a></p>";
+  const wanneer = (x) => x ? new Date(x).toLocaleString("nl-BE", { timeZone: "Europe/Brussels" }) : "";
+  const lijstHtml = "<ul>" + gs.map(g => "<li><b>" + H(g.titel || g.bestand_naam) + "</b>" + (g.bestand_naam && g.bestand_naam !== g.titel ? " <span style=\"color:#767D78\">(" + H(g.bestand_naam) + ")</span>" : "") + "</li>").join("") + "</ul>";
+  const lijstTxt = gs.map(g => "- " + (g.titel || g.bestand_naam) + (g.bestand_naam && g.bestand_naam !== g.titel ? " (" + g.bestand_naam + ")" : "")).join("\n");
+  const een = gs.length === 1; const naar = [];
+  if (soort === "voorgelegd") {
+    const tot = gs.map(g => g.geldig_tot).filter(Boolean).sort()[0];
+    const toel = [...new Set(gs.map(g => String(g.toelichting || "").trim()).filter(Boolean))].join("\n\n");
+    klanten.forEach(c => {
+      if (!mailRuimte(1)) return;
+      const aanhef = "Beste " + (c.contactpersoon || c.naam || "");
+      const html = wrap("<p>" + H(aanhef) + ",</p><p>" + (een ? "Er staat een <b>productietekening</b>" : "Er staan <b>" + gs.length + " productietekeningen</b>") + " voor je klaar in je BROS-klantenportaal. De schrijnwerker maakt de kasten exact volgens " + (een ? "deze tekening" : "deze tekeningen") + ": kijk de maten, de indeling en de materialen goed na en geef je akkoord voor productie." + (tot ? " Graag vóór <b>" + tot.split("-").reverse().join("/") + "</b>." : "") + "</p>" + lijstHtml
+        + (toel ? "<p style=\"white-space:pre-line\">" + H(toel) + "</p>" : "") + knop(PORTAAL.URL, "Tekeningen bekijken en goedkeuren") + "<p>Heb je een vraag of wil je iets aanpassen? Antwoord gerust op deze mail.<br>" + H(wie.name) + " — BROS</p>");
+      portaalMail(c.email, (een ? "Productietekening ter goedkeuring: " + (gs[0].titel || gs[0].bestand_naam) : gs.length + " productietekeningen ter goedkeuring"), aanhef + ",\n\n" + (een ? "Er staat een productietekening" : "Er staan " + gs.length + " productietekeningen") + " voor je klaar in je BROS-klantenportaal:\n" + lijstTxt + (tot ? "\n\nGraag je akkoord vóór " + tot.split("-").reverse().join("/") + "." : "") + "\nBekijken en goedkeuren: " + PORTAAL.URL + "\n\n" + wie.name + " — BROS", html);
+      naar.push(c.email);
+    });
+    return { ok: true, naar: naar };
+  }
+  if (soort === "beslist") {
+    const g0 = gs[0]; const bros = (lead && lead.email) || YUKI.REPORT_TO;
+    const melding = wrap("<p><b>Akkoord voor productie</b> van de klant voor " + (een ? "een productietekening" : gs.length + " productietekeningen") + " van <b>" + H((p.nummer ? p.nummer + " · " : "") + projKlant) + "</b>.</p>" + lijstHtml
+      + "<p>Goedgekeurd door: " + H(g0.beslist_naam) + " (" + H(g0.beslist_email) + ") op " + wanneer(g0.beslist_op) + (g0.beslist_ip ? " · IP " + H(g0.beslist_ip) : "") + "</p>"
+      + "<p style=\"color:#767D78;font-size:13px\">Automatische melding uit het BROS Planbord. Zodra het Planbord openstaat, gaat de goedgekeurde tekening naar de gekozen aannemer(s) (Ontwerp › Productie).</p>");
+    portaalMail(bros, "✔ Akkoord voor productie — " + (p.nummer ? p.nummer + " · " : "") + projKlant + " — " + (een ? (g0.titel || g0.bestand_naam) : gs.length + " tekeningen"), "Akkoord voor productie van " + g0.beslist_naam + " voor:\n" + lijstTxt, melding); naar.push(bros);
+    if (g0.beslist_email && mailRuimte(1)) {
+      const bev = wrap("<p>Beste " + H(g0.beslist_naam) + ",</p><p>Bedankt voor je akkoord. Dit is je bevestiging: je gaf je <b>akkoord voor productie</b> van " + (een ? "deze tekening" : "deze tekeningen") + ".</p>" + lijstHtml
+        + "<p style=\"color:#767D78;font-size:13px\">Vastgelegd op " + wanneer(g0.beslist_op) + " door " + H(g0.beslist_naam) + " (" + H(g0.beslist_email) + "). Je vindt " + (een ? "de tekening" : "de tekeningen") + " terug in je klantenportaal, tabblad Akkoord.</p><p>BROS</p>");
+      portaalMail(g0.beslist_email, "Bevestiging van je akkoord: " + (een ? (g0.titel || g0.bestand_naam) : gs.length + " productietekeningen"), "Bedankt voor je akkoord voor productie van:\n" + lijstTxt + "\n\nBROS", bev); naar.push(g0.beslist_email);
+    }
+    return { ok: true, naar: naar };
+  }
+  // geannuleerd: de klant en de aannemers die de tekening al kregen
+  gs.forEach(g => {
+    const reden = String(g.annuleer_reden || "");
+    klanten.forEach(c => {
+      if (!mailRuimte(1)) return;
+      const aanhef = "Beste " + (c.contactpersoon || c.naam || "");
+      portaalMail(c.email, "Productietekening geannuleerd: " + (g.titel || g.bestand_naam), aanhef + ",\n\nDe productietekening " + (g.titel || g.bestand_naam) + " die je goedkeurde, werd door BROS geannuleerd." + (reden ? "\n\n" + reden : "") + "\n\nJe akkoord blijft bewaard als historiek in je portaal. Komt er een nieuwe versie, dan krijg je opnieuw een mail.\n\n" + wie.name + " — BROS",
+        wrap("<p>" + H(aanhef) + ",</p><p>De productietekening <b>" + H(g.titel || g.bestand_naam) + "</b> die je goedkeurde, werd door BROS <b>geannuleerd</b>.</p>" + (reden ? "<p style=\"white-space:pre-line\">" + H(reden) + "</p>" : "") + "<p>Je akkoord blijft bewaard als historiek in je portaal. Komt er een nieuwe versie, dan krijg je opnieuw een mail.</p><p>" + H(wie.name) + " — BROS</p>"));
+      naar.push(c.email);
+    });
+    const rijen = pbAdmin("/rest/v1/goedkeuring_aannemers?goedkeuring_id=eq." + g.id + "&gemeld_op=not.is.null&select=contact_id", "get") || [];
+    const aan = rijen.length ? pbIn("/rest/v1/contacten?", "id", rijen.map(x => x.contact_id), "&select=naam,contactpersoon,email").filter(c => c.email) : [];
+    aan.forEach(c => {
+      if (!mailRuimte(1)) return;
+      const aanhef = "Beste " + (c.contactpersoon || c.naam || ""); const proj = projAan(p);
+      portaalMail(String(c.email).trim(), "GEANNULEERD — productietekening · " + proj + " · " + (g.titel || g.bestand_naam), aanhef + ",\n\nDe goedgekeurde productietekening " + (g.titel || g.bestand_naam) + " voor " + proj + " geldt niet meer: BROS heeft ze geannuleerd. Produceer niet (verder) volgens deze versie." + (reden ? "\n\n" + reden : "") + "\n\nVragen? Antwoord op deze mail.\n\n" + wie.name + " — BROS",
+        wrap("<p>" + H(aanhef) + ",</p><p>De goedgekeurde productietekening <b>" + H(g.titel || g.bestand_naam) + "</b> voor <b>" + H(proj) + "</b> <b style=\"color:#B93A34\">geldt niet meer</b>: BROS heeft ze geannuleerd. Produceer niet (verder) volgens deze versie.</p>" + (reden ? "<p style=\"white-space:pre-line\">" + H(reden) + "</p>" : "") + "<p>Vragen? Antwoord op deze mail.<br>" + H(wie.name) + " — BROS</p>"));
+      naar.push(String(c.email).trim());
+    });
+  });
+  return { ok: true, naar: naar };
 }
 /* =====================================================================
    1.80 (script 071) — arbeiders: login, kastickets naar Yuki

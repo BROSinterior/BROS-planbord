@@ -110,6 +110,12 @@ class H(http.server.BaseHTTPRequestHandler):
             k = pad.split("/", 3)[3]
             if k not in OPSLAG: self.send_response(404); self._cors(); self.end_headers(); return
             data = OPSLAG[k]; self.send_response(200); self._cors(); self.send_header("Content-Type", "image/jpeg"); self.send_header("Content-Length", str(len(data))); self.end_headers(); self.wfile.write(data); return
+        if m == "GET" and pad.startswith("/object/") and pad.count("/") >= 3:   # 1.84: download (met login) — enkel wat de RLS van storage.objects toelaat
+            bucket, naam = pad[len("/object/"):].split("/", 1)
+            if not u: return self._json(400, {"statusCode": "403", "error": "Unauthorized", "message": "geen login"})
+            if not self._als(u["sub"], "select 1 from storage.objects where bucket_id=%s and name=%s", (bucket, naam)) or (bucket + "/" + naam) not in OPSLAG:
+                return self._json(400, {"statusCode": "404", "error": "not_found", "message": "Object not found"})
+            data = OPSLAG[bucket + "/" + naam]; self.send_response(200); self._cors(); self.send_header("Content-Type", "application/pdf" if naam.endswith(".pdf") else "application/octet-stream"); self.send_header("Content-Length", str(len(data))); self.end_headers(); self.wfile.write(data); return
         return self._json(400, {"error": "niet ondersteund in de test"})
 OPSLAG = {}
 class S(socketserver.ThreadingMixIn, http.server.HTTPServer): daemon_threads = True; allow_reuse_address = True

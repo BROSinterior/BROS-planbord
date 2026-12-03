@@ -13,6 +13,7 @@ Statische webapp (geen build-stap) op een Supabase-database.
 | `index.html` | de pagina (opmaak) |
 | `app.js` | de kern: laden, live houden, schrijven, schermen, formulieren en acties |
 | `meetstaat.js`, `werf.js`, `facturatie.js` | uit app.js gehaald (1.72): meetstaat en prijsvragen · notities, werf, werfverslagen en assistent · goedkeuringen en facturatie |
+| `productie.js` | 1.84: productietekeningen ter goedkeuring aan de klant (Ontwerp › Productie, script 073) |
 | `modules.js` | laadt de tekenmodule (+ Plan2CAD), Renders en de Excel-modules pas wanneer je ze opent (1.72) |
 | `navigatie.js` | hoofdmenu met Meer, gsm-balk, projectgroepen, inklapbare uitleg (1.71) |
 | `mijnwerk.js` | hoofdtabblad Mijn werk (1.73) |
@@ -23,7 +24,7 @@ Statische webapp (geen build-stap) op een Supabase-database.
 | `version.json` | versienummer (enkel de laatste versie); de app meldt een nieuwe versie aan wie ze open heeft |
 | `CHANGELOG.md` | versiegeschiedenis (vanaf 1.48 niet meer in version.json) |
 | `vendor/supabase-2.45.4.js` (+ `591.supabase.js`) | de Supabase-bibliotheek, zelf gehost (geen CDN nodig) |
-| `sql/001_init.sql` … `sql/072_*.sql` | databasescripts, in volgorde uit te voeren (`versie_schema` in instellingen bewaakt de volgorde vanaf 022) |
+| `sql/001_init.sql` … `sql/073_*.sql` | databasescripts, in volgorde uit te voeren (`versie_schema` in instellingen bewaakt de volgorde vanaf 022) |
 | `drive/Code.gs` | Google Apps Script dat projectmappen aanmaakt/koppelt op Drive en de meetstaat-export wegschrijft (installatie: zie bovenaan dat bestand) |
 | `drive/YukiArchief.gs` | klein Apps Script voor het account archief@bros.be: leest daar de Yuki-factuurmails en stuurt ze naar het Drive-script (v1.50.1, zie *Yuki-mails uit archief@bros.be*) |
 | `agenda.js` | gedeeld (Planbord en portalen): agendabestand (.ics) en Google Agenda-link voor afspraken (script 041) |
@@ -348,6 +349,7 @@ Per project het tabblad **Renders** (naast Plannen), enkel voor het team.
 Per project (ook *BROS — Interne werking*) een tabblad **Vergaderingen**: vergadering aanmaken → opname opladen (telefoon of computer) → de **verwerkingscomputer** (Mac mini) maakt lokaal een transcript en (optioneel, cloud-API) een conceptverslag → **menselijke controle** → bevestigde taken. Alles wat de AI maakt, is een concept tot iemand het controleert. Er wordt nooit iets automatisch gewijzigd in offertes, bestellingen, meetstaten of facturatie.
 
 - **Installeren:** `sql/051_vergaderingen.sql` (controle `6 | 6 | 1 | 1`), het nieuwe `drive/Code.gs` (actie `opname`, nieuwe versie online zetten), en de verwerkingscomputer volgens **`verwerker/LEESMIJ.md`** (login met rol *verwerker* koppelen via Instellingen › Vergaderingen & opnames).
+- **Productietekeningen (v1.84, script 073):** het tabblad *Ontwerp › Productie* staat in `productie.js`. De pdf's uit `Plannen/PRODUCTIETEKENINGEN` worden per tekening voorgelegd als goedkeuring van soort `productie`, met een vaste kopie in de opslag `overeenkomsten` en een SHA-256. De klant geeft per tekening "Akkoord voor productie" in het portaal via `goedkeuring_beslis`; weigeren kan niet. Daarna maakt het Planbord automatisch (`mwAuto` → `ptBevestiging`) de goedgekeurde tekening met een akkoordpagina in `…/Goedgekeurd`, deelt ze met de aannemer(s) (`goedkeuring_aannemers`, `aan_meerwerk`) en laat ze mailen (`mwmail`). De mails aan de klant lopen via de actie `productiemail` van het Drive-script.
 - **Projectnaam voor aannemers (v1.83):** in het aannemersportaal, de werfmodus (als aannemer), de mails aan aannemers en de pdf-bevestiging van meer-/minderwerk heet een project naar het werfadres (`projecten.adres`, straat + nummer). In `aannemer.js` gebeurt dat via `projAdres`/`projTitel`, in `werf.js` via `projName` en in `drive/Code.gs` via `projAan`. Zonder adres blijft de klantnaam; mails aan BROS en aan de klant zijn ongewijzigd.
 - **Onderbroken opname (v1.82):** tijdens het rechtstreeks opnemen bewaakt het Planbord of er nog geluid binnenkomt. Na 15 s zonder data, of als de microfoon wegvalt of uitgeschakeld wordt (oproep, vergrendeld scherm), stopt de teller en volgt een rode melding. Met *Verder opnemen* start een nieuw stuk. De uploaddelen krijgen dan een veld `segment`, en de verwerkingscomputer zet de stukken na elkaar tot één m4a (`Audio.samenvoegen`). Een kopie op het toestel kan je altijd *bewaren als bestand* of *opladen als nieuwe vergadering*.
 - **Per vergadering:** onderwerp, datum, deelnemers (team, projectcontacten, vrije namen), controleur; status *Geen opname → In wachtrij → Wordt verwerkt → Klaar voor controle → Gecontroleerd* (of *Mislukt*, met een begrijpelijke melding). Speler met bronfragmenten, transcript met tijden (onduidelijke passages gemarkeerd), bewerkbaar verslag in de BROS-indeling: korte samenvatting, besproken onderwerpen, beslissingen (besloten / voorgesteld / besproken, met voorwaarden), open vragen, actiepunten, mogelijk meerwerk, kritieke gegevens.

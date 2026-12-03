@@ -3,7 +3,7 @@
    Statische webapp op Supabase (login, live-synchronisatie, rechten)
    ===================================================================== */
 if (window.top !== window.self) { try { window.top.location.replace(window.location.href); } catch (e) { document.documentElement.innerHTML = ""; } }   // niet in een vreemd frame (clickjacking)
-const APP_VERSION = "1.83.0";
+const APP_VERSION = "1.84.0";
 const PROJ_STATUS = { offerte: "In offerte", lopend: "Lopend", on_hold: "On hold", afgerond: "Afgerond", verloren: "Verloren" };
 const KLANTTYPE = { particulier: "Particulier", zakelijk: "Zakelijk" };
 const KLANTCODE = { particulier: "PAR", zakelijk: "ZAK" };
@@ -1026,6 +1026,7 @@ function vProjectDetail(p) {
   if (typeof vVergaderingen === "function") { const nC = vgOf(p.id).filter(v => v.status === "controle").length; tabs.splice(1, 0, ["vergaderingen", "Vergaderingen" + (nC ? ` <span class="cnt">${nC}</span>` : "")]); }   // 1.54 (script 051)
   { const i = tabs.findIndex(t => t[0] === "tekenen"); const nB = Object.values(S.render_opdrachten || {}).filter(o => o.project_id === p.id && (o.status === "wachtrij" || o.status === "bezig")).length;   /* 1.72: renders.js wordt pas bij het openen geladen */ tabs.splice(i >= 0 ? i + 1 : tabs.length, 0, ["renders", "Renders" + (nB ? ` <span class="cnt">${nB}</span>` : "")]); }   // 1.59: renders (renders.js, script 055)
   if (typeof vOntwerp === "function" && typeof oOk === "function" && oOk() && !p.intern) { const i = tabs.findIndex(t => t[0] === "meetstaat"); const nO = oOpenFb(p.id).length; tabs.splice(i >= 0 ? i : tabs.length, 0, ["ontwerp", "Ontwerp" + (nO ? ` <span class="cnt">${nO}</span>` : "")]); }   // 1.63: ontwerptraject + Budgetkompas (ontwerp.js, script 059)
+  if (typeof vProductie === "function" && !p.intern) { const i = tabs.findIndex(t => t[0] === "meetstaat"); const nP = ptTeller(p.id); tabs.splice(i >= 0 ? i : tabs.length, 0, ["productie", "Productie" + (nP ? ` <span class="cnt">${nP}</span>` : "")]); }   // 1.84: productietekeningen ter goedkeuring (productie.js, script 073)
   if (typeof vNaservice === "function" && typeof nsKlaar === "function" && nsKlaar() && !p.intern) { const i = tabs.findIndex(t => t[0] === "werf"); const nN = nsTeller(p.id); tabs.splice(i >= 0 ? i + 1 : tabs.length, 0, ["naservice", "Naservice" + (nN ? ` <span class="cnt" style="background:var(--crit);color:#fff">${nN}</span>` : p.voorlopig_opgeleverd_op && !p.definitief_opgeleverd_op ? ` <span class="cnt">●</span>` : "")]); }   // 1.77: naservice (naservice.js, script 069)
   if (p.intern && typeof vgIntern === "function") tabs.unshift(["intern", "Overzicht"]);
   if (typeof INFO === "object" && !p.intern) { const i = tabs.findIndex(t => t[0] === "taken"); tabs.splice(i + 1, 0, ["info", "Info"]); }   // 1.80: klantgegevens met Maps/bellen/mailen (info-weergave.js)
@@ -1060,6 +1061,8 @@ function vProjectDetail(p) {
     body = modOk("renders") && typeof vRenders === "function" ? vRenders(p) : moduleLaden("Renders");
   } else if (S.ptab === "ontwerp" && typeof vOntwerp === "function") {   // 1.63: ontwerptraject + Budgetkompas (ontwerp.js, script 059)
     body = vOntwerp(p);
+  } else if (S.ptab === "productie" && typeof vProductie === "function") {   // 1.84: productietekeningen (productie.js, script 073)
+    body = vProductie(p);
   } else if (S.ptab === "keuzes") {   // klantenportaal fase 2 (kp-beheer.js)
     body = typeof vKeuzes === "function" ? vKeuzes(p) : "";
   } else if (S.ptab === "vragen") {
@@ -2153,6 +2156,7 @@ document.addEventListener("click", (e) => {
   if (d.act && /^(vg|wd)-/.test(d.act) && typeof kpFase3Act === "function" && kpFase3Act(d, el)) return;
   if (d.act && /^pv-/.test(d.act) && typeof pvAct === "function" && pvAct(d, el, e)) return;
   if (d.act && /^ov-/.test(d.act) && typeof ovAct === "function" && ovAct(d, el, e)) return;
+  if (d.act && /^pt-/.test(d.act) && typeof ptAct === "function" && ptAct(d, el, e)) return;   // 1.84: productietekeningen (productie.js)
   if (d.act === "tm-open" && typeof tmForm === "function") return tmForm();
   if (d.act === "ms-import") { if (!isBeheer()) return toast("Enkel beheer kan een meetstaat importeren"); return msImportPick(d.pid); }
   if (d.act === "gk-new") return gkForm(d.pid, d.soort || null);

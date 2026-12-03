@@ -167,7 +167,7 @@ function vWelkom(p) {
       return `<div class="notice" style="${vv.length ? "border-color:var(--crit);background:var(--crit-soft)" : "border-color:var(--line-2);background:var(--surface)"}"><div><b>${tb.length === 1 ? "Er staat een factuur open" : `Er staan ${tb.length} facturen open`} · ${eur(tot)}</b><div class="muted" style="font-size:13px">${tb.map(v => esc(v.factuurnummer ? "factuur " + v.factuurnummer : VORD_SOORT[v.soort]) + (v.vervaldag ? (vervallen(v) ? " · vervallen sinds " : " · vóór ") + fmt(v.vervaldag) : "")).join(" · ")}</div></div><button class="btn primary" data-act="betaal" data-id="${tb[0].id}" data-ga="facturatie">Betalen</button></div>`; })()}
     ${(() => { const kz = kzVanProject(p).filter(k => k.status === "open"); if (!kz.length) return ""; const eerst = kz.filter(k => k.deadline).sort((a, b) => a.deadline.localeCompare(b.deadline))[0];
       return `<div class="notice" style="border-color:var(--blue);background:var(--blue-soft)"><div><b>${kz.length === 1 ? "Er wacht een keuze op jou" : `Er wachten ${kz.length} keuzes op jou`}</b><div class="muted" style="font-size:13px">${kz.slice(0, 4).map(k => nt(k.onderwerp)).join(" · ")}${eerst ? ` · eerste deadline ${fmt(eerst.deadline)}` : ""}</div></div><button class="btn primary" data-tab="keuzes">Kiezen</button></div>`; })()}
-    ${open.length ? `<div class="notice"><div><b>${open.length === 1 ? "Er wacht een voorstel op je akkoord" : `Er wachten ${open.length} voorstellen op je akkoord`}</b><div class="muted" style="font-size:13px">${open.map(g => nt(g.titel) + (g.soort === "overeenkomst" ? "" : " · " + eur(g.totaal_incl, 0) + " incl. btw") + (g.geldig_tot ? " · vóór " + fmt(g.geldig_tot) : "")).join(" · ")}</div></div><button class="btn primary" data-tab="akkoord">Bekijken en goedkeuren →</button></div>` : ""}
+    ${open.length ? `<div class="notice"><div><b>${open.length === 1 ? "Er wacht een voorstel op je akkoord" : `Er wachten ${open.length} voorstellen op je akkoord`}</b><div class="muted" style="font-size:13px">${open.map(g => nt(g.titel) + (g.soort === "overeenkomst" || g.soort === "productie" ? "" : " · " + eur(g.totaal_incl, 0) + " incl. btw") + (g.geldig_tot ? " · vóór " + fmt(g.geldig_tot) : "")).join(" · ")}</div></div><button class="btn primary" data-tab="akkoord">Bekijken en goedkeuren →</button></div>` : ""}
     ${window.BROS_AGENDA ? BROS_AGENDA.paneel(D().afspraken || [], { esc, datum: fmtLang, opties: afsOpties, project: (a) => D().projecten.length > 1 ? (D().projecten.find(x => x.id === a.project_id) || {}).naam || "" : "" }) : ""}
     <div class="two"><div class="stack">
       <div class="panel"><div class="panel-head"><h2>Waar staat je project?</h2><span class="pill grijs">${PROJ_STATUS[p.status] || esc(p.status)}</span></div><div class="panel-body">
@@ -192,7 +192,38 @@ function gkTabel(g) {
       return h + `<tr><td class="num muted" style="font-size:12px">${esc(x.code)}</td><td>${nt(x.omschrijving).replace(/\n/g, "<br>")}${x.locatie ? `<div class="muted" style="font-size:12px">${nt(x.locatie)}</div>` : ""}${x.status === "minwerk" ? ` <span class="pill minwerk">Minwerk</span>` : ""}</td><td class="r num">${nl(x.hoeveelheid, 2)} ${esc(x.eenheid)}</td><td class="r num">${eur(x.prijs)}</td><td class="r num">${eur(x.totaal)}</td></tr>`; }).join("")}
     <tr class="tot"><td colspan="4">Totaal excl. btw</td><td class="r num">${eur(g.totaal_excl)}</td></tr><tr><td colspan="4">Btw</td><td class="r num">${eur(g.btw)}</td></tr><tr class="tot"><td colspan="4">Totaal incl. btw</td><td class="r num">${eur(g.totaal_incl)}</td></tr></tbody></table></div>`;
 }
-function vAkkoord(p) { return vOvereenkomsten(p) + vAkkoordBasis(p) + vMeerwerk(p); }
+function vAkkoord(p) { return vOvereenkomsten(p) + vProductieKlant(p) + vAkkoordBasis(p) + vMeerwerk(p); }
+/* ---------- 1.84 (script 073): productietekeningen — per tekening "Akkoord voor productie" (naam + vinkje na het openen van de pdf) ---------- */
+function vProductieKlant(p) {
+  const ts = D().goedkeuringen.filter(g => g.project_id === p.id && g.soort === "productie" && g.status === "open" && !gkVerlopen(g)); if (!ts.length) return "";
+  const naam = (D().ik[0]?.naam || S.me?.name || "");
+  return `<h1 style="margin-bottom:6px">Productietekeningen</h1><p class="muted" style="margin-bottom:16px">De schrijnwerker maakt je kasten exact volgens deze tekeningen. Open elke tekening en kijk de maten, de indeling en de materialen goed na. Klopt alles, geef dan je akkoord voor productie. Je akkoord wordt vastgelegd met je naam, het tijdstip en een vingerafdruk van precies deze versie. Heb je een vraag of wil je iets aanpassen? Neem dan contact op met BROS.</p>
+    ${ts.map(g => { const st = (S.ov && S.ov[g.id]) || {};
+      return `<div class="panel approve" style="margin-bottom:16px"><div class="panel-head"><div><h2>${nt(g.titel)}</h2><div class="muted" style="font-size:13px">Productietekening · voorgelegd op ${fmtLang(g.voorgelegd_op)}${g.voorgelegd_door_naam ? " door " + esc(g.voorgelegd_door_naam) : ""}${g.geldig_tot ? " · graag vóór " + fmtLang(g.geldig_tot) : ""}</div></div><span class="pill verzonden">${GK_STATUS.open}</span></div>
+        ${g.toelichting ? `<div class="panel-body" style="border-bottom:1px solid var(--line);white-space:pre-line">${nt(g.toelichting)}</div>` : ""}
+        <div class="panel-body"><button class="btn" data-act="ov-pdf" data-id="${g.id}">📄 Tekening openen: ${nt(g.bestand_naam || "pdf")}</button></div>
+        <div class="panel-body" style="border-top:1px solid var(--line)"><form class="pt-form" data-ov="${g.id}">
+          <div class="field"><label for="pt_naam_${g.id}">Je naam</label><input id="pt_naam_${g.id}" name="naam" required value="${esc(st.naam != null ? st.naam : naam)}" style="max-width:360px"></div>
+          <label class="check"><input type="checkbox" name="ok" ${st.gelezen ? "" : "disabled"} ${st.ok ? "checked" : ""}> <span>Ik heb deze tekening nagekeken en geef akkoord om ze zo te laten produceren.${st.gelezen ? "" : ` <span class="muted">(open eerst de tekening)</span>`}</span></label>
+          <div class="gk-actions"><button class="btn primary" type="submit">Akkoord voor productie</button></div>
+          <div class="msg" id="pt_msg_${g.id}"></div></form></div></div>`; }).join("")}`;
+}
+async function ptBeslis(id, form) {
+  const m = form.querySelector(".msg"); const naam = form.querySelector('[name="naam"]').value.trim();
+  if (naam.length < 2) { m.className = "msg err"; m.textContent = "Vul je naam in."; return; }
+  if (!form.querySelector('[name="ok"]').checked) { m.className = "msg err"; m.textContent = (S.ov && S.ov[id] && S.ov[id].gelezen) ? "Vink aan dat je de tekening nagekeken hebt en akkoord gaat." : "Open eerst de tekening."; return; }
+  m.className = "msg"; m.textContent = "Even geduld…"; form.querySelectorAll("button").forEach(b => b.disabled = true); S.gkBezig = true;
+  try {
+    const { error } = await sb.rpc("goedkeuring_beslis", { p_id: id, p_akkoord: true, p_naam: naam, p_opmerking: "" });
+    if (error) { m.className = "msg err"; m.textContent = "Dat lukte niet: " + error.message; form.querySelectorAll("button").forEach(b => b.disabled = false); return; }
+    if (cfg.driveScriptUrl) { try { const r = await fetch(cfg.driveScriptUrl, { method: "POST", body: JSON.stringify({ action: "productiemail", ids: [id], soort: "beslist", token: S.session?.access_token || "" }), redirect: "follow" }); await r.json(); } catch (e) { } }
+    if (S.ov) delete S.ov[id];
+    try { await loadAll(true); } catch (e) { console.warn(e); }
+    render();
+    toast("Bedankt — je akkoord voor productie is vastgelegd. Je krijgt een bevestiging per mail.", 7000);
+    vuurwerk(null, "Bedankt!");
+  } finally { S.gkBezig = false; }
+}
 /* ---------- overeenkomsten (script 039): pdf lezen, akkoord met naam + code per mail; iedere bouwheer keurt zelf goed ---------- */
 const ovTekenaars = (gid) => (D().tekenaars || []).filter(t => t.goedkeuring_id === gid);
 const ovIk = (g) => ovTekenaars(g.id).find(t => t.ik);
@@ -225,7 +256,7 @@ async function ovPdf(id) {
   if (w) w.location = data.signedUrl; else location.href = data.signedUrl;
   S.ov = S.ov || {}; S.ov[id] = { ...(S.ov[id] || {}), gelezen: true }; ovBewaarInvoer(id); render(true);
 }
-function ovBewaarInvoer(id) { const f = document.querySelector(`form.ov-form[data-ov="${id}"]`); if (!f) return; const st = S.ov[id] = S.ov[id] || {}; st.naam = f.querySelector('[name="naam"]').value; st.ok = !!f.querySelector('[name="ok"]')?.checked; }
+function ovBewaarInvoer(id) { const f = document.querySelector(`form.ov-form[data-ov="${id}"],form.pt-form[data-ov="${id}"]`); if (!f) return; const st = S.ov[id] = S.ov[id] || {}; st.naam = f.querySelector('[name="naam"]').value; st.ok = !!f.querySelector('[name="ok"]')?.checked; }
 async function ovCode(id) {
   S.ov = S.ov || {}; ovBewaarInvoer(id); const st = S.ov[id] = S.ov[id] || {};
   if (!st.gelezen) { st.msg = "Open eerst de pdf."; render(true); return; }
@@ -261,7 +292,7 @@ async function ovBeslis(id, akkoord, form) {
 function vAkkoordBasis(p) {
   const today = todayLocal();
   const alle = D().goedkeuringen.filter(g => g.project_id === p.id); const verlopen = (g) => g.status === "open" && g.geldig_tot && g.geldig_tot < today;
-  const gs = alle.filter(g => g.soort !== "overeenkomst");
+  const gs = alle.filter(g => g.soort !== "overeenkomst" && g.soort !== "productie");   // 1.84: productietekeningen hebben hun eigen blok
   const open = gs.filter(g => g.status === "open" && !verlopen(g)), rest = alle.filter(g => g.status !== "open" || verlopen(g));
   const naam = (D().ik[0]?.naam || S.me?.name || "");
   return `<h1 style="margin-bottom:6px">Akkoord</h1><p class="muted" style="margin-bottom:16px">Voorstellen die BROS je voorlegt: de offerte en eventuele meerwerken. Je akkoord wordt vastgelegd met je naam en het tijdstip.</p>
@@ -275,7 +306,7 @@ function vAkkoordBasis(p) {
         <div class="gk-nee" id="gk_nee_${g.id}" hidden><div class="field"><label for="gk_opm_${g.id}">Wat wil je aanpassen of vragen?</label><textarea id="gk_opm_${g.id}" name="opmerking" rows="3" placeholder="bv. Kunnen we de plinten in eik doen in plaats van MDF?"></textarea></div><button class="btn" type="submit" data-beslissing="geweigerd">Verstuur naar BROS</button></div>
         <div class="msg" id="gk_msg_${g.id}"></div></form></div></div>`).join("") : `<div class="panel" style="margin-bottom:16px"><div class="empty"><b>Niets dat op je akkoord wacht</b>Zodra BROS je een offerte of meerwerk voorlegt, verschijnt het hier en krijg je een mail.</div></div>`}
     ${rest.length ? `<div class="panel"><div class="panel-head"><h2>Eerdere beslissingen</h2></div><div class="tw"><table class="t"><thead><tr><th>Voorstel</th><th>Voorgelegd</th><th class="r">Incl. btw</th><th>Status</th><th>Beslist</th><th></th></tr></thead><tbody>
-      ${rest.map(g => `<tr><td><b>${nt(g.titel)}</b><div class="muted" style="font-size:12px">${g.soort === "overeenkomst" ? "Overeenkomst · " + nt(g.bestand_naam || "pdf") : (g.soort === "meerwerk" ? "Meerwerk" : "Offerte") + " · " + (g.posten || []).length + " posten"}</div></td><td class="num">${fmt(g.voorgelegd_op)}</td><td class="r num">${g.soort === "overeenkomst" ? "—" : eur(g.totaal_incl)}</td><td><span class="pill ${g.status === "akkoord" ? "akkoord" : g.status === "geweigerd" || verlopen(g) ? "minwerk" : "grijs"}">${verlopen(g) ? "Termijn verstreken" : GK_STATUS[g.status]}</span>${verlopen(g) ? `<div class="muted" style="font-size:11px">vraag BROS om het opnieuw voor te leggen</div>` : ""}</td><td style="font-size:12px">${g.beslist_op ? `${fmt(g.beslist_op)} · ${esc(g.beslist_naam)}` : "—"}${g.opmerking ? `<div class="muted">“${nt(g.opmerking)}”</div>` : ""}${g.status === "geannuleerd" ? `<div style="margin-top:4px"><b>Geannuleerd${g.geannuleerd_op ? " op " + fmt(g.geannuleerd_op) : ""}</b>${g.annuleer_reden ? `<div class="muted" style="white-space:pre-line">${nt(g.annuleer_reden)}</div>` : ""}</div>` : ""}</td><td class="r">${g.soort === "overeenkomst" ? (() => { const d = g.getekend_document && D().documenten.find(x => x.id === g.getekend_document); return d ? `<a class="btn sm" href="${esc(safeUrl(d.url))}" target="_blank" rel="noopener" data-doc-open="${esc(d.id)}">Getekende pdf</a>` : `<button class="btn sm" data-act="ov-pdf" data-id="${g.id}">Pdf</button>`; })() : `<button class="btn sm" data-act="gk-toon" data-id="${g.id}">Details</button>`}</td></tr>${S.gkOpen === g.id ? `<tr><td colspan="6" style="padding:0">${gkTabel(g)}</td></tr>` : ""}`).join("")}</tbody></table></div></div>` : ""}`;
+      ${rest.map(g => `<tr><td><b>${nt(g.titel)}</b><div class="muted" style="font-size:12px">${g.soort === "overeenkomst" ? "Overeenkomst · " + nt(g.bestand_naam || "pdf") : g.soort === "productie" ? "Productietekening · " + nt(g.bestand_naam || "pdf") : (g.soort === "meerwerk" ? "Meerwerk" : "Offerte") + " · " + (g.posten || []).length + " posten"}</div></td><td class="num">${fmt(g.voorgelegd_op)}</td><td class="r num">${g.soort === "overeenkomst" || g.soort === "productie" ? "—" : eur(g.totaal_incl)}</td><td><span class="pill ${g.status === "akkoord" ? "akkoord" : g.status === "geweigerd" || verlopen(g) ? "minwerk" : "grijs"}">${verlopen(g) ? "Termijn verstreken" : GK_STATUS[g.status]}</span>${verlopen(g) ? `<div class="muted" style="font-size:11px">vraag BROS om het opnieuw voor te leggen</div>` : ""}</td><td style="font-size:12px">${g.beslist_op ? `${fmt(g.beslist_op)} · ${esc(g.beslist_naam)}` : "—"}${g.opmerking ? `<div class="muted">“${nt(g.opmerking)}”</div>` : ""}${g.status === "geannuleerd" ? `<div style="margin-top:4px"><b>Geannuleerd${g.geannuleerd_op ? " op " + fmt(g.geannuleerd_op) : ""}</b>${g.annuleer_reden ? `<div class="muted" style="white-space:pre-line">${nt(g.annuleer_reden)}</div>` : ""}</div>` : ""}</td><td class="r">${g.soort === "productie" ? `<button class="btn sm" data-act="ov-pdf" data-id="${g.id}">Tekening</button>` : g.soort === "overeenkomst" ? (() => { const d = g.getekend_document && D().documenten.find(x => x.id === g.getekend_document); return d ? `<a class="btn sm" href="${esc(safeUrl(d.url))}" target="_blank" rel="noopener" data-doc-open="${esc(d.id)}">Getekende pdf</a>` : `<button class="btn sm" data-act="ov-pdf" data-id="${g.id}">Pdf</button>`; })() : `<button class="btn sm" data-act="gk-toon" data-id="${g.id}">Details</button>`}</td></tr>${S.gkOpen === g.id ? `<tr><td colspan="6" style="padding:0">${gkTabel(g)}</td></tr>` : ""}`).join("")}</tbody></table></div></div>` : ""}`;
 }
 async function gkBeslis(id, akkoord, naam, opmerking, form) {
   const m = form.querySelector(".msg"); m.className = "msg"; m.textContent = "Even geduld…"; form.querySelectorAll("button").forEach(b => b.disabled = true);
@@ -885,6 +916,7 @@ document.addEventListener("click", (e) => {
 });
 document.addEventListener("submit", (e) => {
   if (e.target.id === "chatForm") { e.preventDefault(); const v = e.target.vraag.value.trim(); if (!v || S.chatBezig) return; vraagStellen(P(), v); return; }
+  const ptf = e.target.closest("form.pt-form"); if (ptf) { e.preventDefault(); if (!S.gkBezig) ptBeslis(ptf.dataset.ov, ptf); return; }   // 1.84: productietekening
   const ovf = e.target.closest("form.ov-form"); if (ovf) { e.preventDefault(); if (!S.gkBezig) ovBeslis(ovf.dataset.ov, (e.submitter?.dataset.beslissing || "akkoord") === "akkoord", ovf); return; }
   const form = e.target.closest("form.gk-form"); if (!form) return; e.preventDefault();
   const id = form.dataset.gk; const beslissing = e.submitter?.dataset.beslissing || "akkoord"; const naam = form.querySelector('[name="naam"]').value.trim();

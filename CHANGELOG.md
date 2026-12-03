@@ -2,6 +2,35 @@
 
 De nieuwste versie staat bovenaan. (Vanaf 1.48 houdt `version.json` enkel de laatste versie bij; het Planbord vraagt dat bestand elke 5 minuten op.)
 
+## 1.84.0 — 2026-12-03 (databasescript 073, nieuw drive/Code.gs online zetten, pushen)
+
+**Productietekeningen ter goedkeuring aan de klant.** Nieuw tabblad **Ontwerp › Productie** bij elk project.
+- **Voorleggen:** het tabblad toont de pdf's uit de projectmap `Plannen/PRODUCTIETEKENINGEN`, ook uit submappen zoals "Def" (niet de map "Goedgekeurd"). Vink de tekeningen aan en klik op *Voorleggen aan de klant*. Per tekening kies je een titel. De aannemers met lot 12 (binnenschrijnwerk) staan al aangevinkt; je kan er andere kiezen of een nieuwe toevoegen. De klant krijgt één mail.
+- **Per tekening één goedkeuring** (`goedkeuringen`, soort `productie`), met een vaste kopie van de pdf en zijn vingerafdruk (SHA-256) in de private opslag. De klant keurt dus precies die versie goed, en het document kan daarna niet meer wijzigen.
+- **Klantenportaal › Akkoord**, blok *Productietekeningen*:
+  - de klant opent de tekening;
+  - daarna vinkt hij aan dat hij ze nagekeken heeft;
+  - hij klikt op **Akkoord voor productie**.
+
+  Vastgelegd worden naam, login, tijdstip, IP-adres en browser. Er is geen weigering of opmerkingenveld: voor vragen neemt de klant contact op met BROS.
+- **Na het akkoord:**
+  - de projectleider krijgt een melding, de klant een bevestiging;
+  - het Planbord maakt automatisch de goedgekeurde tekening: de pdf met een akkoordpagina (werfadres, klant, controlecode, aannemer). Die komt in `…/PRODUCTIETEKENINGEN/Goedgekeurd`, wordt gedeeld met de aannemer en per mail verstuurd;
+  - de aannemer bevestigt in zijn portaal met **Ontvangen**. Zo gebeurt het ook bij goedgekeurd meerwerk.
+- **Intrekken** van een open tekening. **Annuleren** van een goedgekeurde tekening (enkel beheer, met reden): de klant krijgt een mail, net als de aannemers die de tekening al kregen ("GEANNULEERD — niet meer volgens deze versie produceren"). Een nieuwere versie op Drive kan je opnieuw voorleggen.
+- **Aannemersportaal:**
+  - een chip "… productietekening te bevestigen";
+  - een kaart met de goedgekeurde tekening en de knop Ontvangen;
+  - bij Documenten een eigen sectie *Goedgekeurde productietekeningen*.
+- **Script 073:**
+  - soort `productie`;
+  - `goedkeuring_beslis` laat bij een productietekening enkel een akkoord toe;
+  - `overeenkomst_vast` beschermt ook het document van een productietekening;
+  - `aan_meerwerk` toont ook productietekeningen (kolommen `soort`, `bestand_naam`, `annuleer_reden`);
+  - `meerwerk_ontvangen` geeft een eigen melding.
+- **Drive-script:** nieuwe actie `productiemail` (voorgelegd, beslist, geannuleerd). `mwmail` verstuurt ook de goedgekeurde tekening naar de aannemer.
+- **Tests:** `tests/t84.py` (Planbord, klant- en aannemersportaal, databank) en `tests/t84_gs.js` (mails). De testgateway kan nu ook bestanden downloaden uit de opslag.
+
 ## 1.83.0 — 2026-12-02 (nieuw drive/Code.gs online zetten, pushen; geen databasescript)
 
 **Voor aannemers heet een project naar het werfadres (straat + nummer) in plaats van de klantnaam.** Aannemers kennen een werf meestal bij het adres.
