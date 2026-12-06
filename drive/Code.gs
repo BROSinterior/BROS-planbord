@@ -1960,7 +1960,9 @@ function backup() {
 function gezondheid(altijd) {
   const regels = [];
   try { const g = pbAdmin("/rest/v1/rpc/pb_gebruik", "post", {}) || {};   // script 045
-    const DB = 500 * 1048576, OPSLAG = 1024 * 1048576;   // limieten van het gratis Supabase-plan (op een betaald plan ruim hoger)
+    // 1.84.1: limieten van het Supabase Pro-plan (8 GB databank, 100 GB bestandsopslag) — vroeger stonden hier die van het gratis plan
+    // (500 MB / 1 GB), waardoor de mail "opslag bijna vol" onterecht kwam. Ander plan? Zet de scripteigenschappen SUPABASE_DB_MB en SUPABASE_OPSLAG_MB.
+    const DB = (Number(geheim("SUPABASE_DB_MB")) || 8192) * 1048576, OPSLAG = (Number(geheim("SUPABASE_OPSLAG_MB")) || 102400) * 1048576;
     if (g.db != null) regels.push(["Supabase-database", g.db, DB]); if (g.storage != null) regels.push(["Supabase-opslag (foto's, plannen, pdf's)", g.storage, OPSLAG]); } catch (e) { Logger.log("pb_gebruik: " + e); }
   try { const lim = DriveApp.getStorageLimit(); if (lim > 0) regels.push(["Google-opslag van " + scriptAccount() + " (Drive + Gmail)", DriveApp.getStorageUsed(), lim]); } catch (e) { }
   const mb = (b) => Math.round(b / 1048576) + " MB";

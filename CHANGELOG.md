@@ -2,6 +2,12 @@
 
 De nieuwste versie staat bovenaan. (Vanaf 1.48 houdt `version.json` enkel de laatste versie bij; het Planbord vraagt dat bestand elke 5 minuten op.)
 
+## 1.84.1 — 2026-12-04 (enkel nieuw drive/Code.gs online zetten; de versie van het Planbord blijft 1.84.0)
+
+**Geen valse mail "Planbord: opslag bijna vol" meer.** De wekelijkse bewaking (`gezondheid`) vergeleek het gebruik nog met de limieten van het gratis Supabase-plan: 500 MB databank en 1 GB opslag. BROS heeft het Pro-plan met 8 GB databank en 100 GB bestandsopslag. Die limieten gelden nu standaard; 1.039 MB opslag is dus 1 % en geen 102 %.
+- Een ander plan zet je met de scripteigenschappen `SUPABASE_DB_MB` en `SUPABASE_OPSLAG_MB` (in MB).
+- Test: `tests/t84b_gs.js`.
+
 ## 1.84.0 — 2026-12-03 (databasescript 073, nieuw drive/Code.gs online zetten, pushen)
 
 **Productietekeningen ter goedkeuring aan de klant.** Nieuw tabblad **Ontwerp › Productie** bij elk project.
