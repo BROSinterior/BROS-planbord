@@ -647,7 +647,9 @@ function vFacturatie(p) {
   const lots = Object.keys(basis).map(Number).sort((a, b) => a - b);
   const contract = lots.reduce((s, l) => s + basis[l].offerte, 0), meerwerk = lots.reduce((s, l) => s + basis[l].meerwerk, 0);
   const gefact = vs.filter(vordLocked).reduce((s, v) => s + vordBedrag(v, calcs[v.id]), 0);
-  const betaald = vs.filter(v => v.status === "betaald").reduce((s, v) => s + vordBedrag(v, calcs[v.id]), 0);
+  const bet = {}; vs.forEach(v => bet[v.id] = vordBetaling(v, calcs[v.id]));   // 1.86: ook deelbetalingen
+  const fBet = (v) => v.status === "betaald" ? 1 : bet[v.id].incl > 0.009 ? bet[v.id].betaald / bet[v.id].incl : 0;   // aandeel van de factuur dat betaald is
+  const betaald = vs.filter(vordLocked).reduce((s, v) => s + vordBedrag(v, calcs[v.id]) * fBet(v), 0);
   const open = vs.filter(v => !vordLocked(v)).reduce((s, v) => s + calcs[v.id].excl, 0);
   // 1.85: melding over de inhouding van een oplevering (oplevering.js)
   const kpi = (typeof opFactuurMelding === "function" ? opFactuurMelding(p) : "") + `<div class="rend">
@@ -679,7 +681,8 @@ function vFacturatie(p) {
   const totRow = (label, base, f, rest) => `<tr class="tot"><td class="sticky"><b>${label}</b></td><td class="r num"><b>${eur2(base)}</b></td>${vs.map(v => `<td class="c num"><b>${eur2(f(v))}</b></td>`).join("")}<td></td><td class="r num"><b>${eur2(rest)}</b></td></tr>`;
   const sumInv = (soort) => vs.filter(v => (v.soort === "meerwerk") === (soort === "meerwerk")).reduce((s, v) => s + calcs[v.id].excl, 0);
   const head = vs.map(v => { const c = calcs[v.id]; const frozen = c.vast; const diff = frozen ? Number(v.bedrag_excl) - c.calcExcl : 0;
-    return `<th class="vh"><div class="vh-top"><span class="pill st-${v.status === "betaald" ? "afgerond" : v.status === "verzonden" ? "lopend" : "offerte"}">${v.nr === 0 ? "Voorschot" : "#" + v.nr}${v.soort === "meerwerk" ? " · MW" : ""}</span>${beheer && !vordVast(v) ? `<button class="btn ghost sm danger" data-act="vord-del" data-id="${v.id}" aria-label="Verwijderen">✕</button>` : ""}</div>
+    const b = bet[v.id];
+    return `<th class="vh"><div class="vh-top"><span class="pill st-${vordPillKl(v, b)}" title="${esc(vordStatusTxt(v, b))}">${v.nr === 0 ? "Voorschot" : "#" + v.nr}${v.soort === "meerwerk" ? " · MW" : ""}</span>${beheer && !vordVast(v) ? `<button class="btn ghost sm danger" data-act="vord-del" data-id="${v.id}" aria-label="Verwijderen">✕</button>` : ""}</div>
       <div class="vh-body">${beheer ? `<input class="inline" data-vf="${v.id}" data-f="omschrijving" value="${esc(v.omschrijving || "")}" placeholder="${esc(VORD_SOORT[v.soort])}">` : `<div>${esc(v.omschrijving || VORD_SOORT[v.soort])}</div>`}
       <div class="vh-row"><span class="muted">Datum</span>${beheer ? `<input class="inline num" data-vf="${v.id}" data-f="datum" type="date" value="${v.datum || ""}">` : `<span class="num">${fmtLong(v.datum)}</span>`}</div>
       <div class="vh-row"><span class="muted">Yuki-nr</span>${beheer ? `<input class="inline num" data-vf="${v.id}" data-f="factuurnummer" value="${esc(v.factuurnummer || "")}" placeholder="—">` : `<span class="num">${esc(v.factuurnummer || "—")}</span>`}</div>
@@ -693,7 +696,9 @@ function vFacturatie(p) {
         : `<div class="vh-row vh-yuki"><button class="btn sm" data-act="vord-vast" data-id="${v.id}" title="Bedrag (${eur2(c.incl)} incl.) vastzetten: zo is het bedrag in Yuki altijd exact hetzelfde en koppelt het script de factuur automatisch" ${Math.abs(c.calcExcl) < 0.005 && !(v.bedrag_excl != null && v.bedrag_excl !== "") ? "disabled" : ""}>Klaar voor Yuki</button></div>`) : ""}
       ${frozen && Math.abs(diff) > 0.5 ? `<div class="vh-row" style="color:var(--warn)"><span>Verschil</span><span class="num">${eur2(diff)}</span></div>` : ""}
       ${beheer && v.bedrag_excl != null && v.bedrag_excl !== "" && Math.abs(Number(v.bedrag_excl) - c.calcExcl) > 0.5 ? `<div class="vh-row"><button class="btn ghost sm" data-act="vord-fit" data-id="${v.id}" title="De percentages van deze vordering zo herrekenen dat de berekening precies op het factuurbedrag uitkomt (verschil nu ${eur2(Number(v.bedrag_excl) - c.calcExcl)})${vordLocked(v) ? " — het factuurbedrag verandert niet, enkel de verdeling" : ""}">Percentages herrekenen op ${eur2(Number(v.bedrag_excl))}</button></div>` : ""}
-      <div class="vh-row"><span class="muted">Status</span>${beheer ? `<select class="inline" data-vf="${v.id}" data-f="status">${opts(Object.entries(VORD_STATUS), v.status)}</select>` : `<span>${VORD_STATUS[v.status]}</span>`}</div></div></th>`; }).join("");
+      <div class="vh-row"><span class="muted">Status</span>${beheer ? `<select class="inline" data-vf="${v.id}" data-f="status">${opts(Object.entries(VORD_STATUS).map(([k, l]) => [k, k === "verzonden" && b.deels ? "Deels betaald" : l]), v.status)}</select>` : `<span>${vordStatusTxt(v, b)}</span>`}</div>
+      ${vordLocked(v) && (vbOk() || b.deels) ? `<div class="vh-row vh-bet"><span class="muted">Betaald</span><span class="num">${b.betaald > 0.009 ? eur2(b.betaald) : "—"}${b.deels ? ` <small class="muted" style="display:block">nog open ${eur2(b.open)}${b.yuki ? " (Yuki)" : ""}</small>` : ""}</span></div>
+      ${vbOk() ? `<div class="vh-row"><button class="btn ghost sm" data-vbform="${v.id}" title="Deelbetalingen bekijken${beheer ? " of toevoegen" : ""}">Betalingen${b.bs.length ? ` (${b.bs.length})` : ""}…</button></div>` : ""}` : ""}</div></th>`; }).join("");
   const grid = `<div class="panel" style="margin-bottom:16px"><div class="panel-head"><div><h3>Vorderingsstaat</h3><div class="muted" style="font-size:12px;margin-top:2px">Per lot het % dat je in elke vordering factureert; klap een lot open (▸) om per post te werken — een post-% overschrijft het lot-%. Het voorschot telt overal mee. Meerwerk staat apart en zit niet in het voorschot.</div></div>
       <div class="actions">${beheer ? `${heeftVoorschot ? "" : `<button class="btn sm" data-act="vord-new" data-pid="${p.id}" data-soort="voorschot">+ Voorschot</button>`}<button class="btn sm primary" data-act="vord-new" data-pid="${p.id}" data-soort="vordering">+ Vordering</button>${meerwerk ? `<button class="btn sm" data-act="vord-new" data-pid="${p.id}" data-soort="meerwerk">+ Meerwerkfactuur</button>` : ""}<button class="btn sm" data-act="vord-new" data-pid="${p.id}" data-soort="slotfactuur" title="Alles wat nog openstaat, per post">+ Slotfactuur</button>` : ""}</div></div>
     ${vs.length ? `<div class="tw"><table class="t vord"><thead><tr><th class="sticky">Lot / post</th><th class="r">Basis excl.</th>${head}<th class="c">Cumul.</th><th class="r">Rest</th></tr></thead><tbody>
@@ -704,14 +709,14 @@ function vFacturatie(p) {
   const klant = `<div class="panel"><div class="panel-head"><div><h3>Overzicht voor de klant</h3><div class="muted" style="font-size:12px;margin-top:2px">Zo ziet de klant het in het portaal: de facturen en, per lot en post, welk aandeel in welke factuur zat (cumulatief en rest) — zonder kostprijzen, berekend-versus-factuurverschillen of Yuki-details.</div></div></div>
     <div class="tw"><table class="t"><thead><tr><th>Nr</th><th>Datum</th><th>Omschrijving</th><th>Loten</th><th class="r">Excl. btw</th><th class="r">Btw</th><th class="r">Incl. btw</th><th>Status</th></tr></thead><tbody>
       ${vs.map(v => { const c = calcs[v.id]; const excl = c.excl; const btw = c.btw; const lotsTxt = v.soort === "voorschot" ? "alle loten" : Object.keys(c.perLot).filter(l => Math.abs(c.perLot[l].excl) > 0.005).map(l => lotName(Number(l))).join(", ");
-        return `<tr><td class="num">${v.nr === 0 ? "V" : v.nr}</td><td class="num">${fmtLong(v.datum)}</td><td>${esc(v.omschrijving || VORD_SOORT[v.soort])}${v.factuurnummer ? `<small class="muted" style="display:block">factuur ${esc(v.factuurnummer)}</small>` : ""}</td><td class="muted" style="font-size:12px;max-width:260px">${esc(lotsTxt)}</td><td class="r num">${eur2(excl)}</td><td class="r num">${eur2(btw)}</td><td class="r num"><b>${eur2(excl + btw)}</b></td><td><span class="pill st-${v.status === "betaald" ? "afgerond" : v.status === "verzonden" ? "lopend" : "offerte"}">${VORD_STATUS[v.status]}</span></td></tr>`; }).join("") || `<tr><td class="muted" colspan="8">Nog geen facturen.</td></tr>`}
+        return `<tr><td class="num">${v.nr === 0 ? "V" : v.nr}</td><td class="num">${fmtLong(v.datum)}</td><td>${esc(v.omschrijving || VORD_SOORT[v.soort])}${v.factuurnummer ? `<small class="muted" style="display:block">factuur ${esc(v.factuurnummer)}</small>` : ""}</td><td class="muted" style="font-size:12px;max-width:260px">${esc(lotsTxt)}</td><td class="r num">${eur2(excl)}</td><td class="r num">${eur2(btw)}</td><td class="r num"><b>${eur2(excl + btw)}</b></td><td><span class="pill st-${vordPillKl(v, bet[v.id])}">${vordStatusTxt(v, bet[v.id])}</span>${bet[v.id].deels ? `<small class="muted" style="display:block">nog open ${eur2(bet[v.id].open)}</small>` : ""}</td></tr>`; }).join("") || `<tr><td class="muted" colspan="8">Nog geen facturen.</td></tr>`}
       ${(() => {   // 1.48.3: ook wat al gefactureerd en betaald is (niet enkel wat nog moet)
-        const som = (lijst) => lijst.reduce((t, v) => { const c = calcs[v.id]; t.excl += c.excl; t.btw += c.btw; t.incl += c.incl; return t; }, { excl: 0, btw: 0, incl: 0 });
+        const som = (lijst, f = () => 1) => lijst.reduce((t, v) => { const c = calcs[v.id], k = f(v); t.excl += c.excl * k; t.btw += c.btw * k; t.incl += c.incl * k; return t; }, { excl: 0, btw: 0, incl: 0 });
         const rij = (label, t, extra = "") => `<tr class="tot"><td colspan="4"><b>${label}</b>${extra}</td><td class="r num"><b>${eur2(t.excl)}</b></td><td class="r num">${eur2(t.btw)}</td><td class="r num"><b>${eur2(t.incl)}</b></td><td></td></tr>`;
-        const verst = vs.filter(vordLocked), betaaldL = vs.filter(v => v.status === "betaald"), opg = vs.filter(v => !vordLocked(v));
+        const verst = vs.filter(vordLocked), betaaldL = verst.filter(v => fBet(v) > 1e-9), openL = verst.filter(v => fBet(v) < 1 - 1e-9), opg = vs.filter(v => !vordLocked(v));   // 1.86: een deels betaalde factuur telt in beide
         return (verst.length ? rij("Gefactureerd (verzonden en betaald)", som(verst), ` <span class="muted" style="font-weight:400">· ${verst.length} factu${verst.length === 1 ? "ur" : "ren"} · ${contract + meerwerk ? nl(gefact / (contract + meerwerk) * 100, 0) : 0} % van contract + meerwerk</span>`) : "")
-          + (betaaldL.length ? rij("waarvan betaald", som(betaaldL)) : "")
-          + (verst.length - betaaldL.length > 0 ? rij("Nog te betalen (verzonden)", som(verst.filter(v => v.status !== "betaald"))) : "")
+          + (betaaldL.length ? rij("waarvan betaald", som(betaaldL, fBet)) : "")
+          + (openL.length ? rij("Nog te betalen (verzonden)", som(openL, (v) => 1 - fBet(v))) : "")
           + (opg.length ? rij("Opgemaakt, nog niet verzonden", som(opg)) : ""); })()}
       <tr class="tot"><td colspan="4"><b>Nog te factureren (contract + meerwerk − gefactureerd/opgemaakt)</b></td><td class="r num"><b>${eur2(contract + meerwerk - gefact - open)}</b></td><td></td><td></td><td></td></tr></tbody></table></div></div>`;
   return kpi + waarschuwing + grid + (typeof vAfPanel === "function" ? vAfPanel(p) : "") + klant;   // 1.49: facturen van aannemers (af-beheer.js, script 047)
@@ -857,14 +862,86 @@ async function vordEdit(vid, f, raw) {
     if (!confirm(`Deze factuur is al ${VORD_STATUS[v.status].toLowerCase()}. Het factuurbedrag wijzigen van ${eur2(v.bedrag_excl)} naar ${eur2(val)} excl. btw?\n\nDoe dit enkel als het bedrag in Yuki ook zo is. De btw wordt mee herrekend en het klantenportaal toont het nieuwe bedrag.`)) { render(); return; }
     if (btwKol) patch.btw_bedrag = btwVoor(val);
   }
+  if (f === "status" && val === "verzonden" && v.status === "betaald" && vbVan(vid).some(b => !b.automatisch) && !confirm("Deze factuur heeft deelbetalingen. Terug op 'Verzonden' zetten? De automatisch geregistreerde rest wordt dan verwijderd; de andere betalingen blijven staan.")) { render(); return; }
   await dbUpdate("vorderingen", vid, patch).catch(() => { });
+  if (vbOk() && (f === "status" || f === "bedrag_excl")) vbVers(vid).catch(() => { });   // 1.86: de databank kan een betaling toevoegen of weghalen (rest)
 }
+/* ---------- 1.86 (script 075): deelbetalingen ----------
+   Een verzonden factuur kan in delen betaald worden. Zodra er betalingen zijn, bepalen die het openstaande bedrag en de status
+   (alles betaald → Betaald). Zelf op Betaald zetten = de rest als betaling; terug op Verzonden = die rest weer weg.
+   Betalingen zijn incl. btw; de databank weigert een betaling boven het openstaande bedrag. */
+const vbOk = () => schemaV() >= 75 && !!S.vordering_betalingen;
+const vbVan = (vid) => Object.values(S.vordering_betalingen || {}).filter(b => b.vordering_id === vid).sort((a, b) => (a.datum || "").localeCompare(b.datum || "") || (a.created_at || "").localeCompare(b.created_at || ""));
+/** stand van de betaling (incl. btw): betaald, open, deels; yuki = deels betaald volgens Yuki maar zonder geregistreerde betalingen */
+function vordBetaling(v, c) {
+  c = c || vordCalc(v); const incl = r2(c.incl); const bs = vbVan(v.id); const som = r2(bs.reduce((s, b) => s + Number(b.bedrag || 0), 0));
+  if (v.status === "betaald") return { incl, betaald: incl, open: 0, deels: false, yuki: false, bs, som };
+  if (v.status !== "verzonden") return { incl, betaald: 0, open: incl, deels: false, yuki: false, bs, som };
+  const yo = v.open_bedrag != null && v.open_bedrag !== "" ? Number(v.open_bedrag) : null;
+  const open = bs.length ? Math.max(0, r2(incl - som)) : yo != null && yo > 0.009 && yo < incl - 0.009 ? r2(yo) : incl;
+  const betaald = r2(incl - open);
+  return { incl, betaald, open, deels: betaald > 0.009 && open > 0.009, yuki: !bs.length && betaald > 0.009, bs, som };
+}
+const vordStatusTxt = (v, b) => b && b.deels ? "Deels betaald" : VORD_STATUS[v.status] || v.status;
+const vordPillKl = (v, b) => v.status === "betaald" ? "afgerond" : b && b.deels ? "deels" : v.status === "verzonden" ? "lopend" : "offerte";
+/** de factuur en haar betalingen opnieuw ophalen (de databank past status en open bedrag zelf aan) */
+async function vbVers(vid) {
+  const [a, b] = await Promise.all([sb.from("vorderingen").select("*").eq("id", vid), sb.from("vordering_betalingen").select("*").eq("vordering_id", vid)]);
+  if (!a.error && a.data && a.data[0]) S.vorderingen[vid] = a.data[0];
+  if (!b.error) { const T = S.vordering_betalingen = S.vordering_betalingen || {}; Object.values(T).filter(x => x.vordering_id === vid).forEach(x => delete T[x.id]); (b.data || []).forEach(x => T[x.id] = x); }
+  render();
+}
+function vbForm(vid) {
+  const v = S.vorderingen[vid]; if (!v) return; const p = S.projecten[v.project_id] || {}; const b = vordBetaling(v); const beheer = isBeheer();
+  const label = v.factuurnummer ? "factuur " + v.factuurnummer : v.nr === 0 ? "voorschot" : "vordering #" + v.nr;
+  const betaaldZonder = v.status === "betaald" && !b.bs.length;
+  const kan = beheer && v.status === "verzonden" && v.bedrag_excl != null && v.bedrag_excl !== "" && v.btw_bedrag != null && b.incl > 0.009 && b.open > 0.009;
+  const lijst = b.bs.length ? `<div class="tw"><table class="t vb-lijst"><thead><tr><th>Datum</th><th class="r">Bedrag</th><th>Bron</th><th>Opmerking</th><th></th></tr></thead><tbody>
+      ${b.bs.map(x => `<tr data-vbrij="${x.id}"><td class="num">${fmtLong(x.datum)}</td><td class="r num">${eur2(x.bedrag)}</td><td>${x.bron === "yuki" ? "Yuki" : "zelf"}${x.automatisch ? ` <small class="muted">(rest)</small>` : ""}</td><td style="font-size:12px">${esc(x.opmerking || "")}</td><td class="r">${beheer ? `<button type="button" class="btn ghost sm danger" data-vbdel="${x.id}" aria-label="Betaling verwijderen" title="Betaling verwijderen">✕</button>` : ""}</td></tr>`).join("")}</tbody>
+      <tfoot><tr class="tot"><td><b>Betaald</b></td><td class="r num"><b>${eur2(b.som)}</b></td><td colspan="3"></td></tr></tfoot></table></div>`
+    : `<p class="muted" style="margin:0">${betaaldZonder ? "Deze factuur staat op betaald, zonder afzonderlijke betalingen." : "Nog geen betalingen geregistreerd."}${b.yuki ? ` Volgens Yuki staat nog ${eur2(b.open)} open.` : ""}</p>`;
+  const stand = `<div class="rend vb-stand" style="margin-bottom:12px"><div class="panel"><div class="k">Factuur incl. btw</div><div class="v">${eur2(b.incl)}</div></div><div class="panel"><div class="k">Betaald</div><div class="v">${eur2(b.betaald)}</div></div><div class="panel"><div class="k">Nog open</div><div class="v ${b.open > 0.009 ? "" : "muted"}">${eur2(b.open)}</div></div></div>`;
+  const nieuw = kan ? `<h4 style="margin:16px 0 8px">Betaling toevoegen</h4><div class="form-grid">
+      <div class="field"><label for="vb_datum">Datum van de betaling</label><input id="vb_datum" name="datum" type="date" value="${todayIso}" max="${todayIso}" required></div>
+      <div class="field"><label for="vb_bedrag">Bedrag incl. btw</label><input id="vb_bedrag" name="bedrag" type="text" inputmode="decimal" autocomplete="off" value="${getalVeld(b.open)}" required><small class="muted">Voorstel: wat nog openstaat (${eur2(b.open)}).</small></div>
+      <div class="field span2"><label for="vb_opm">Opmerking (optioneel)</label><input id="vb_opm" name="opmerking" maxlength="500" placeholder="bv. eerste schijf volgens afspraak"></div></div>`
+    : beheer && betaaldZonder ? `<p class="muted" style="margin-top:12px">Wil je deelbetalingen registreren, zet de factuur dan eerst terug op <b>Verzonden</b>.</p>`
+    : beheer && v.status === "opgemaakt" ? `<p class="muted" style="margin-top:12px">Een betaling registreer je pas als de factuur verzonden is.</p>` : "";
+  openModal(`Betalingen — ${label} — ${p.klant || ""}`, stand + lijst + nieuw, {
+    saveLabel: kan ? "Betaling toevoegen" : "Sluiten",
+    onSave: async (d) => {
+      if (!kan) return;
+      const n = leesGetal(d.bedrag); const bedrag = n == null || Number.isNaN(n) ? NaN : r2(n);
+      if (!(bedrag > 0)) { toast("Vul een bedrag groter dan 0 in."); return false; }
+      const nu = vordBetaling(S.vorderingen[vid] || v);
+      if (bedrag > nu.open + 0.01) { toast(`Dat is meer dan wat nog openstaat (${eur2(nu.open)}).`, 6000); return false; }
+      if (!d.datum) { toast("Vul de datum van de betaling in."); return false; }
+      const { data, error } = await sb.from("vordering_betalingen").insert({ vordering_id: vid, project_id: v.project_id, datum: d.datum, bedrag, bron: "manueel", opmerking: (d.opmerking || "").trim() }).select().single();
+      if (error) { toast("Niet bewaard: " + error.message, 7000); return false; }
+      (S.vordering_betalingen = S.vordering_betalingen || {})[data.id] = data;
+      await vbVers(vid);
+      const na = vordBetaling(S.vorderingen[vid] || v);
+      toast(na.open > 0.009 ? `Betaling van ${eur2(bedrag)} geregistreerd — nog open ${eur2(na.open)}` : `Betaling geregistreerd — de factuur is volledig betaald`, 6000);
+    },
+  });
+  $("#mform").addEventListener("click", async (e) => {
+    const knop = e.target.closest("[data-vbdel]"); if (!knop) return; e.preventDefault();
+    const x = (S.vordering_betalingen || {})[knop.dataset.vbdel]; if (!x) return;
+    if (!confirm(`De betaling van ${eur2(x.bedrag)} van ${fmtLong(x.datum)} verwijderen? Het openstaande bedrag wordt herrekend.`)) return;
+    knop.disabled = true;
+    const { error } = await sb.from("vordering_betalingen").delete().eq("id", x.id);
+    if (error) { knop.disabled = false; toast("Niet verwijderd: " + error.message, 7000); return; }
+    delete S.vordering_betalingen[x.id]; await vbVers(vid); toast("Betaling verwijderd");
+    closeModal(true); vbForm(vid);
+  });
+}
+document.addEventListener("click", (e) => { const el = e.target.closest("[data-vbform]"); if (!el) return; e.preventDefault(); vbForm(el.dataset.vbform); });
 /* gegevens voor het tabblad VORDERINGSSTAAT in de Excel-export (klantversie: bevroren bedragen, geen kostprijzen) */
 function vordExportData(p) {
   const vs = vordOf(p.id); if (!vs.length) return null;
   const basis = lotBasis(p.id); const lots = Object.keys(basis).map(Number).sort((a, b) => a - b); const calcs = {}; vs.forEach(v => calcs[v.id] = vordCalc(v));
   const list = vs.map(v => { const c = calcs[v.id]; const excl = c.excl; const btw = c.btw;
-    return { nr: v.nr, soort: v.soort, datum: fmtLong(v.datum), omschrijving: v.omschrijving || VORD_SOORT[v.soort], factuurnummer: v.factuurnummer || "", loten: v.soort === "voorschot" ? "alle loten" : Object.keys(c.perLot).filter(l => Math.abs(c.perLot[l].excl) > 0.005).map(l => lotName(Number(l))).join(", "), excl: Math.round(excl * 100) / 100, btw: Math.round(btw * 100) / 100, incl: Math.round((excl + btw) * 100) / 100, status: VORD_STATUS[v.status] || v.status }; });
+    return { nr: v.nr, soort: v.soort, datum: fmtLong(v.datum), omschrijving: v.omschrijving || VORD_SOORT[v.soort], factuurnummer: v.factuurnummer || "", loten: v.soort === "voorschot" ? "alle loten" : Object.keys(c.perLot).filter(l => Math.abs(c.perLot[l].excl) > 0.005).map(l => lotName(Number(l))).join(", "), excl: Math.round(excl * 100) / 100, btw: Math.round(btw * 100) / 100, incl: Math.round((excl + btw) * 100) / 100, status: vordStatusTxt(v, vordBetaling(v, c)) }; });
   const loten = [];
   ["vordering", "meerwerk"].forEach(soort => lots.forEach(l => { const base = vordBase(basis, l, soort); if (Math.abs(base) < 0.005) return;
     loten.push({ naam: lotName(l), basis: base, meerwerk: soort === "meerwerk", pcts: vs.map(v => (v.soort === "meerwerk") !== (soort === "meerwerk") ? null : (calcs[v.id].perLot[l] ? calcs[v.id].perLot[l].excl / base : null)) });

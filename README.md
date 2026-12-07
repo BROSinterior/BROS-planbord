@@ -349,6 +349,10 @@ Per project het tabblad **Renders** (naast Plannen), enkel voor het team.
 Per project (ook *BROS — Interne werking*) een tabblad **Vergaderingen**: vergadering aanmaken → opname opladen (telefoon of computer) → de **verwerkingscomputer** (Mac mini) maakt lokaal een transcript en (optioneel, cloud-API) een conceptverslag → **menselijke controle** → bevestigde taken. Alles wat de AI maakt, is een concept tot iemand het controleert. Er wordt nooit iets automatisch gewijzigd in offertes, bestellingen, meetstaten of facturatie.
 
 - **Installeren:** `sql/051_vergaderingen.sql` (controle `6 | 6 | 1 | 1`), het nieuwe `drive/Code.gs` (actie `opname`, nieuwe versie online zetten), en de verwerkingscomputer volgens **`verwerker/LEESMIJ.md`** (login met rol *verwerker* koppelen via Instellingen › Vergaderingen & opnames).
+- **Deelbetalingen (v1.86, script 075):** de betalingen van een factuur staan in `vordering_betalingen` (incl. btw, bron `manueel` of `yuki`, `automatisch` = de rest bij *op betaald zetten*).
+  - De triggers `vb_voor`, `vb_na` (→ `vb_herreken`) en `vordering_betalingen_volg` houden `status`, `open_bedrag` en `betaald_op` van de vordering bij.
+  - In het Planbord: `vordBetaling`, `vbForm` en `vbVers` in `facturatie.js`. In het klantenportaal: `vordOpen` en `vordBet`.
+  - Het Drive-script registreert het verschil dat Yuki ziet (`yukiBetalingen`); de herinneringen gaan over het open bedrag (`herinneringOpen`).
 - **Oplevering (v1.85, script 074):** het tabblad *Werf › Oplevering* staat in `oplevering.js`, het klantenportaal in `klant/oplevering-klant.js`.
   - De opleverpunten zijn vaststellingen met `oplevering_id`, met een offline wachtrij in IndexedDB (`OPQ`).
   - Ondertekenen gebeurt via `oplevering_ondertekenen`, akkoord op afstand via `oplevering_klant_akkoord`.

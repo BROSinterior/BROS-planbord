@@ -2,6 +2,30 @@
 
 De nieuwste versie staat bovenaan. (Vanaf 1.48 houdt `version.json` enkel de laatste versie bij; het Planbord vraagt dat bestand elke 5 minuten op.)
 
+## 1.86.0 — 2026-12-07 (databasescript 075, nieuw drive/Code.gs online zetten, pushen)
+
+**Deelbetalingen.** Een verzonden factuur kan nu in delen betaald worden, in plaats van enkel *betaald* of *niet betaald*.
+- **Planbord › Facturatie:** bij elke verzonden factuur de stand (*Betaald* en *nog open*) en de knop **Betalingen…**:
+  - de lijst met datum, bedrag (incl. btw), bron (zelf of Yuki) en opmerking; een betaling verwijderen kan met ✕;
+  - *Betaling toevoegen* met datum en bedrag (voorstel: wat nog openstaat). Meer dan het openstaande bedrag wordt geweigerd.
+  - Het label **Deels betaald** in de vorderingsstaat, het klantoverzicht en de export. De KPI *betaald* en de rijen *waarvan betaald* en *nog te betalen* tellen de deelbetalingen mee.
+- **Regels (in de databank):**
+  - Heeft een factuur betalingen, dan bepalen die het openstaande bedrag en de status: alles betaald → *Betaald*, met als datum de laatste betaling.
+  - Zelf op *Betaald* zetten = de rest wordt als betaling geregistreerd. Terug op *Verzonden* = die rest verdwijnt weer (de andere betalingen blijven).
+  - Geen betaling op een factuur die nog op te maken is, of die al op betaald staat zonder betalingen (eerst terug op *Verzonden*). Een factuur met betalingen kan niet terug naar *op te maken*.
+  - Facturen zonder betalingen werken zoals vroeger.
+- **Yuki:** ziet de dagelijkse controle het openstaande bedrag dalen, dan wordt het verschil één keer als betaling geregistreerd (bron Yuki, datum van de controle). Een betaling die je zelf al ingaf, wordt niet dubbel geteld. Toont Yuki méér open dan het Planbord, dan komt er een melding in de dagmail (er wordt niets verwijderd). Nieuw blok *Deels betaald* in de dagmail.
+- **Facturen › Klanten:** *Deels betaald* bij de openstaande facturen, de knop **Betaling…**, en *betaald deze maand* telt ook de deelbetalingen.
+- **Herinneringen:** gaan over de rest en vermelden wat al betaald is (*bedankt voor je betaling van …, er staat nog … open*). Een voorstel met een oud bedrag wordt bij de volgende ronde vervangen. Een goedgekeurde herinnering vertrekt nooit met een te hoog bedrag (ze komt op *mislukt* met uitleg). Niets vertrekt zonder je goedkeuring.
+- **Klantenportaal:** *Deels betaald* met de betalingen (datum en bedrag) en wat nog openstaat. *Betalen* en de QR-code gaan over de rest. Het overzicht *open te betalen*, het bankdossier en de Engelse vertaling zijn mee aangepast.
+- **Financiële planning:** een geregistreerde betaling telt op haar echte datum, de rest op de vervaldag.
+- **Script 075:**
+  - tabel `vordering_betalingen` (lezen: team; toevoegen en verwijderen: beheer);
+  - triggers die status, open bedrag en betaaldatum bijhouden;
+  - views `klant_vorderingen` (nieuw: `open_bedrag`) en `klant_vordering_betalingen`;
+  - live bijwerken. De tabel zit in de back-up.
+- **Tests:** `tests/t86.py` (regels in de databank, Planbord, klantenportaal) en `tests/t86_gs.js` (Yuki en herinneringen).
+
 ## 1.85.0 — 2026-12-07 (databasescript 074, nieuw drive/Code.gs online zetten, pushen)
 
 **Oplevering.** Nieuw tabblad **Werf › Oplevering** bij elk project, met één of meer opleveringen (volledig project of een deel).

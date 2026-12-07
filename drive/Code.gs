@@ -2037,8 +2037,8 @@ const BACKUP_TABELLEN = ["profiles", "tarieven", "fasen", "standaardtaken", "pro
   "taak_voorstellen", "assistent_gesprekken", "assistent_berichten", "prijsaanvragen", "prijsaanvraag_regels", "prijsvragen", "prijsvraag_gunningen", "tekenplannen", "plan_objecten", "plan_versies", "plan_symbolen",
   "aannemer_meetstaten", "aannemer_meetstaat_posten", "keuzes", "keuze_opties", "meerwerk_aanvragen", "werf_fotos", "werf_updates", "woningdossier",
   "aannemer_facturen", "aannemer_hulp", "betaalherinneringen", "fin_plan", "fin_vaste_kosten", "fin_instellingen",
-  "vergaderingen", "verwerkingen", "vergadering_uitvoer", "vergadering_punten", "vergadering_feedback", "verwerker_status", "ms_raming", "document_aannemers", "goedkeuring_aannemers", "naservice_punten", "naservice_gebeurtenissen", "project_arbeiders", "werk_uren", "kastickets", "opleveringen", "oplevering_documenten", "oplevering_log"];   // 1.85 (script 074) · 1.49 (script 047), 1.50 (048), 1.52 (049), 1.54 (051), 1.55 (052), 1.56 (053)
-const BACKUP_OPTIONEEL = ["aannemer_facturen", "aannemer_hulp", "betaalherinneringen", "fin_plan", "fin_vaste_kosten", "fin_instellingen", "vergaderingen", "verwerkingen", "vergadering_uitvoer", "vergadering_punten", "vergadering_feedback", "verwerker_status", "ms_raming", "document_aannemers", "goedkeuring_aannemers", "naservice_punten", "naservice_gebeurtenissen", "project_arbeiders", "werk_uren", "kastickets", "opleveringen", "oplevering_documenten", "oplevering_log"];   // bestaan pas na script 047/049: ontbreken is dan geen back-upfout
+  "vergaderingen", "verwerkingen", "vergadering_uitvoer", "vergadering_punten", "vergadering_feedback", "verwerker_status", "ms_raming", "document_aannemers", "goedkeuring_aannemers", "naservice_punten", "naservice_gebeurtenissen", "project_arbeiders", "werk_uren", "kastickets", "opleveringen", "oplevering_documenten", "oplevering_log", "vordering_betalingen"];   // 1.86 (script 075) · 1.85 (script 074) · 1.49 (script 047), 1.50 (048), 1.52 (049), 1.54 (051), 1.55 (052), 1.56 (053)
+const BACKUP_OPTIONEEL = ["aannemer_facturen", "aannemer_hulp", "betaalherinneringen", "fin_plan", "fin_vaste_kosten", "fin_instellingen", "vergaderingen", "verwerkingen", "vergadering_uitvoer", "vergadering_punten", "vergadering_feedback", "verwerker_status", "ms_raming", "document_aannemers", "goedkeuring_aannemers", "naservice_punten", "naservice_gebeurtenissen", "project_arbeiders", "werk_uren", "kastickets", "opleveringen", "oplevering_documenten", "oplevering_log", "vordering_betalingen"];   // bestaan pas na script 047/049: ontbreken is dan geen back-upfout
 const BACKUP_ORDE = { fasen: "nr", loten: "nr", tarieven: "user_id", instellingen: "key", klant_timing: "project_id,fase_nr", prijsvraag_gunningen: "prijsvraag_id,post_id", meetstaat_prijzen: "post_id", plan_symbolen: "code", verwerker_status: "naam", document_aannemers: "document_id,contact_id" };
 function onderhoud(volledig) {
   const cache = CacheService.getScriptCache();
@@ -2544,12 +2544,30 @@ function yukiBetalingen(rapport) {
     .filter(v => Number(v.bedrag_excl || 0) > 0);   // creditnota's niet opvolgen
   const t0 = Date.now(), nu = new Date().toISOString(), vandaag = brusselsDag(); let fouten = 0;
   const naarBetaald = [];
+  // 1.86 (script 075): geregistreerde (deel)betalingen per factuur — null = de tabel bestaat nog niet (oude werking)
+  let bet = null; try { bet = vs.length ? pbIn("/rest/v1/vordering_betalingen?", "vordering_id", vs.map(v => v.id), "&select=vordering_id,bedrag") : []; } catch (e) { bet = null; }
+  const r2 = (n) => Math.round(Number(n || 0) * 100) / 100;
+  const geregistreerd = (vid) => r2((bet || []).filter(b => b.vordering_id === vid).reduce((t, b) => t + Number(b.bedrag || 0), 0));
   for (const v of vs) {
     if (Date.now() - t0 > 120000 || fouten >= 3) break;   // tijdslimiet; bij herhaalde fouten stoppen (één melding)
     const nr = String(v.factuurnummer).trim(); if (!nr) continue; let r;
     try { r = yukiOpen(s, nr); } catch (e) { fouten++; if (fouten >= 3) { CacheService.getScriptCache().remove("YUKI_SID"); if (meldEenmaal("yuki-fout", 3)) rapport.aandacht.push("Betalingen uit Yuki: " + e.message + " — vandaag niets op betaald gezet."); } else if (meldEenmaal("yuki-fout-" + nr, 7)) rapport.aandacht.push("Yuki-check factuur " + nr + ": " + e.message); continue; }
     if (r.onbekend) { pbAdmin("/rest/v1/vorderingen?id=eq." + v.id, "patch", { yuki_gecheckt_op: nu }, "return=minimal"); if (meldEenmaal("yuki-onbekend-" + nr, 30)) rapport.aandacht.push("Factuur " + nr + ": " + r.onbekend + " — niets aangepast."); continue; }
-    if (r.open > 0.01) { pbAdmin("/rest/v1/vorderingen?id=eq." + v.id, "patch", { yuki_open_op: nu, yuki_niet_open_sinds: null, yuki_gecheckt_op: nu, open_bedrag: r.open }, "return=minimal"); continue; }
+    if (r.open > 0.01) {
+      if (bet) {   // 1.86: wat Yuki minder open ziet dan het Planbord = een nieuwe (deel)betaling — één keer, zonder dubbel te tellen
+        const incl = r2(Number(v.bedrag_excl || 0) + Number(v.btw_bedrag || 0)), som = geregistreerd(v.id), verschil = r2(incl - som - r.open); let geboekt = false;
+        if (verschil > 0.01 && v.btw_bedrag != null) {
+          try {
+            pbAdmin("/rest/v1/vordering_betalingen", "post", { vordering_id: v.id, project_id: v.project_id, datum: vandaag, bedrag: verschil, bron: "yuki", opmerking: "deelbetaling volgens Yuki (nog € " + r.open.toFixed(2).replace(".", ",") + " open)" }, "return=minimal");
+            geboekt = true; (rapport.deels = rapport.deels || []).push({ v: v, bedrag: verschil, open: r.open });
+          } catch (e) { if (meldEenmaal("yuki-deel-" + nr, 7)) rapport.aandacht.push("Factuur " + nr + ": deelbetaling van € " + verschil.toFixed(2).replace(".", ",") + " volgens Yuki niet geregistreerd — " + e.message); }
+        } else if (verschil < -0.01 && som > 0 && meldEenmaal("yuki-meer-open-" + nr, 7)) rapport.aandacht.push("Factuur " + nr + ": Yuki toont nog € " + r.open.toFixed(2).replace(".", ",") + " open, het Planbord € " + Math.max(0, r2(incl - som)).toFixed(2).replace(".", ",") + " (na de geregistreerde betalingen). Kijk de betalingen na (Facturatie › Betalingen).");
+        const patch = { yuki_open_op: nu, yuki_niet_open_sinds: null, yuki_gecheckt_op: nu };
+        if (!som && !geboekt) patch.open_bedrag = r.open;   // zonder betalingen zoals vroeger; met betalingen bepaalt de databank het open bedrag
+        pbAdmin("/rest/v1/vorderingen?id=eq." + v.id, "patch", patch, "return=minimal"); continue;
+      }
+      pbAdmin("/rest/v1/vorderingen?id=eq." + v.id, "patch", { yuki_open_op: nu, yuki_niet_open_sinds: null, yuki_gecheckt_op: nu, open_bedrag: r.open }, "return=minimal"); continue;
+    }
     if (!v.yuki_open_op) {   // nooit als openstaand gezien: niets aannemen (ander nummer in Yuki, of al betaald vóór de eerste controle)
       pbAdmin("/rest/v1/vorderingen?id=eq." + v.id, "patch", { yuki_gecheckt_op: nu }, "return=minimal");
       if (v.datum && dagenTussen(v.datum, vandaag) > 3 && meldEenmaal("yuki-nooit-" + nr, 30)) rapport.aandacht.push("Factuur " + nr + " staat als verzonden in het Planbord, maar Yuki toont ze niet als openstaand (al betaald, of een ander nummer in Yuki?). Zet ze zelf op betaald als dat klopt.");
@@ -2567,7 +2585,7 @@ function yukiBetalingen(rapport) {
   naarBetaald.forEach(v => {
     pbAdmin("/rest/v1/vorderingen?id=eq." + v.id + "&status=eq.verzonden", "patch", { status: "betaald", open_bedrag: 0, yuki_gecheckt_op: nu }, "return=minimal");
     pbAdmin("/rest/v1/betaalherinneringen?vordering_id=eq." + v.id + "&status=in.(voorgesteld,goedgekeurd,mislukt)", "patch", { status: "geannuleerd", fout: "intussen betaald" }, "return=minimal");
-    rapport.betaald.push({ v: v, bedrag: Number(v.bedrag_excl || 0) + Number(v.btw_bedrag || 0) });
+    rapport.betaald.push({ v: v, bedrag: Math.max(0, r2(Number(v.bedrag_excl || 0) + Number(v.btw_bedrag || 0) - geregistreerd(v.id))) });   // 1.86: na deelbetalingen enkel de rest
   });
 }
 /** Planbord ⇄ mailbox: verzonden facturen zonder verwerkte Yuki-mail opzoeken in Gmail (enkel verwerken als het bedrag klopt); lang 'op te maken' melden. */
@@ -2614,9 +2632,13 @@ function factuurControle(rapport) {
 function herinneringenVoorstellen(rapport) {
   const vandaag = brusselsDag();
   // opruimen: voorstellen bij facturen die intussen betaald zijn of waarvoor herinneren uit staat
-  const hangend = pbAdmin("/rest/v1/betaalherinneringen?status=in.(voorgesteld,mislukt)&select=id,vordering_id", "get") || [];
-  if (hangend.length) { const hv = pbIn("/rest/v1/vorderingen?", "id", hangend.map(h => h.vordering_id), "&select=id,status,herinneren");
-    hangend.filter(h => { const v = hv.find(x => x.id === h.vordering_id); return !v || v.status !== "verzonden" || v.herinneren === false; }).forEach(h => pbAdmin("/rest/v1/betaalherinneringen?id=eq." + h.id + "&status=in.(voorgesteld,mislukt)", "patch", { status: "geannuleerd", fout: "factuur betaald of herinneren uitgezet" }, "return=minimal")); }
+  const hangend = pbAdmin("/rest/v1/betaalherinneringen?status=in.(voorgesteld,mislukt)&select=id,vordering_id,open_bedrag", "get") || [];
+  if (hangend.length) { const hv = pbIn("/rest/v1/vorderingen?", "id", hangend.map(h => h.vordering_id), "&select=id,status,herinneren,open_bedrag,bedrag_excl,btw_bedrag");
+    const weg = hangend.filter(h => { const v = hv.find(x => x.id === h.vordering_id); return !v || v.status !== "verzonden" || v.herinneren === false; });
+    weg.forEach(h => pbAdmin("/rest/v1/betaalherinneringen?id=eq." + h.id + "&status=in.(voorgesteld,mislukt)", "patch", { status: "geannuleerd", fout: "factuur betaald of herinneren uitgezet" }, "return=minimal"));
+    // 1.86 (script 075): intussen deels betaald → het (nooit verstuurde) voorstel weg; hieronder komt meteen een nieuw met het juiste bedrag
+    hangend.filter(h => weg.indexOf(h) < 0 && h.open_bedrag != null).forEach(h => { const v = hv.find(x => x.id === h.vordering_id);
+      if (herinneringOpen(v) < Number(h.open_bedrag) - 0.01) { try { pbAdmin("/rest/v1/betaalherinneringen?id=eq." + h.id + "&status=in.(voorgesteld,mislukt)", "delete", null, "return=minimal"); } catch (e) { rapport.aandacht.push("Herinnering met een oud bedrag niet vervangen: " + e.message); } } }); }
   const vs = (pbAdmin("/rest/v1/vorderingen?status=eq.verzonden&herinneren=eq.true&vervaldag=lt." + vandaag + "&select=id,project_id,nr,soort,omschrijving,factuurnummer,datum,vervaldag,bedrag_excl,btw_bedrag,open_bedrag,mededeling,opvolging_gemeld_op&limit=300", "get") || [])
     .filter(v => Number(v.bedrag_excl || 0) > 0 && (v.open_bedrag == null || Number(v.open_bedrag) > 0.01));   // geen creditnota's, niets wat al betaald is
   if (!vs.length) return;
@@ -2640,20 +2662,31 @@ function herinneringenVoorstellen(rapport) {
     const gezien = {}; const uniek = cs.filter(c => { const k = String(c.email).trim().toLowerCase(); if (gezien[k]) return false; gezien[k] = true; return true; });   // één keer per adres; de bouwheer eerst
     const taal = uniek.length && uniek.every(c => c.taal === "en") ? "en" : "nl";
     const naam = uniek.length === 1 ? (uniek[0].contactpersoon || uniek[0].naam) : (p.klant || "");
-    const open = v.open_bedrag != null ? Number(v.open_bedrag) : Number(v.bedrag_excl || 0) + Number(v.btw_bedrag || 0);
+    const open = herinneringOpen(v), incl = Math.round((Number(v.bedrag_excl || 0) + Number(v.btw_bedrag || 0)) * 100) / 100;
+    const betaald = open < incl - 0.01 ? Math.round((incl - open) * 100) / 100 : 0;   // 1.86: al (deels) betaald → in de tekst vermelden
     const lead = profs.find(u => u.id === p.lead);
     const tekstNiveau = niveau === 2 && n1 && n1.status === "geannuleerd" ? 1 : niveau;   // eerste herinnering niet verstuurd → de klant krijgt de vriendelijke tekst
-    const t = herinneringTekst(tekstNiveau, taal, { naam: naam, nr: v.factuurnummer, datum: v.datum, verval: v.vervaldag, open: open, d: d, wie: lead ? lead.name : "" });
+    const t = herinneringTekst(tekstNiveau, taal, { naam: naam, nr: v.factuurnummer, datum: v.datum, verval: v.vervaldag, open: open, incl: incl, betaald: betaald, d: d, wie: lead ? lead.name : "" });
     try {
       pbAdmin("/rest/v1/betaalherinneringen", "post", { vordering_id: v.id, project_id: v.project_id, niveau: niveau, aan: uniek.map(c => String(c.email).trim()).join(", "), taal: taal, onderwerp: t.onderwerp, tekst: t.tekst, dagen_te_laat: d, open_bedrag: Math.round(open * 100) / 100 }, "return=minimal");
       rapport.voorgesteld.push({ v: v, p: p, niveau: niveau, d: d, open: open, zonderAdres: !uniek.length });
     } catch (e) { if (!/duplicate|23505|409/i.test(String(e))) rapport.aandacht.push("Herinnering voor factuur " + v.factuurnummer + ": " + e.message); }
   });
 }
+/** 1.86: wat nog openstaat op een factuur (incl. btw): het open bedrag van de databank (Yuki of geregistreerde betalingen), anders het factuurbedrag */
+function herinneringOpen(v) { if (!v) return 0; const incl = Math.round((Number(v.bedrag_excl || 0) + Number(v.btw_bedrag || 0)) * 100) / 100; return v.open_bedrag != null && v.open_bedrag !== "" ? Number(v.open_bedrag) : incl; }
 function herinneringTekst(niveau, taal, x) {
   const d = (s) => s ? String(s).slice(8, 10) + "/" + String(s).slice(5, 7) + "/" + String(s).slice(0, 4) : "";
   const eu = (n) => "€ " + Number(n || 0).toFixed(2).replace(".", ",").replace(/\B(?=(\d{3})+(?!\d))/g, ".");
   const wie = x.wie || (taal === "en" ? "The BROS team" : "het team van BROS");
+  if (Number(x.betaald) > 0.01) {   // 1.86 (script 075): deels betaald — de herinnering gaat over de rest en vermeldt wat al betaald is
+    if (taal === "en") return niveau === 1
+      ? { onderwerp: "Payment reminder · invoice " + x.nr, tekst: "Dear " + x.naam + ",\n\nThank you for your payment of " + eu(x.betaald) + " for invoice " + x.nr + " of " + d(x.datum) + " (" + eu(x.incl) + ", due on " + d(x.verval) + "). According to our records, " + eu(x.open) + " is still outstanding. It may have slipped through, or your payment may have crossed this message.\n\nCould you please arrange payment of the remaining amount? You will find the payment details below, and the invoice in your client portal (with a QR code to scan).\n\nIf you have already paid, please disregard this reminder.\n\nKind regards,\n" + wie }
+      : { onderwerp: "Second reminder · invoice " + x.nr + " overdue", tekst: "Dear " + x.naam + ",\n\nDespite our earlier reminder, " + eu(x.open) + " of invoice " + x.nr + " of " + d(x.datum) + " (" + eu(x.incl) + ") is still outstanding; we did receive " + eu(x.betaald) + ". The invoice was due on " + d(x.verval) + " — now " + x.d + " days ago.\n\nWe kindly ask you to pay the remaining amount within 5 days. If there is a problem or a question about this invoice, please let us know right away so we can find a solution together.\n\nKind regards,\n" + wie };
+    return niveau === 1
+      ? { onderwerp: "Herinnering · factuur " + x.nr, tekst: "Beste " + x.naam + ",\n\nBedankt voor je betaling van " + eu(x.betaald) + " voor factuur " + x.nr + " van " + d(x.datum) + " (" + eu(x.incl) + ", te betalen tegen " + d(x.verval) + "). Volgens onze gegevens staat er nog " + eu(x.open) + " open. Misschien is het er even tussen geglipt, of heeft je betaling deze mail gekruist.\n\nWil je het resterende bedrag in orde brengen? De betaalgegevens vind je hieronder, de factuur in je klantenportaal (daar ook met een QR-code om te scannen).\n\nHeb je intussen al betaald, dan mag je deze herinnering als niet verzonden beschouwen.\n\nMet vriendelijke groeten,\n" + wie }
+      : { onderwerp: "Tweede herinnering · factuur " + x.nr + " vervallen", tekst: "Beste " + x.naam + ",\n\nOndanks onze eerdere herinnering staat van factuur " + x.nr + " van " + d(x.datum) + " (" + eu(x.incl) + ") nog " + eu(x.open) + " open; " + eu(x.betaald) + " hebben we al ontvangen. De vervaldag was " + d(x.verval) + ", intussen " + x.d + " dagen geleden.\n\nWe vragen je vriendelijk maar dringend om het resterende bedrag binnen de 5 dagen over te maken. Is er een probleem of een vraag over deze factuur, laat het ons dan meteen weten, dan zoeken we samen een oplossing.\n\nMet vriendelijke groeten,\n" + wie };
+  }
   if (taal === "en") return niveau === 1
     ? { onderwerp: "Payment reminder · invoice " + x.nr, tekst: "Dear " + x.naam + ",\n\nAccording to our records, invoice " + x.nr + " of " + d(x.datum) + " (" + eu(x.open) + ", due on " + d(x.verval) + ") has not been paid yet. It may have slipped through, or your payment may have crossed this message.\n\nCould you please arrange payment? You will find the payment details below, and the invoice in your client portal (with a QR code to scan).\n\nIf you have already paid, please disregard this reminder.\n\nKind regards,\n" + wie }
     : { onderwerp: "Second reminder · invoice " + x.nr + " overdue", tekst: "Dear " + x.naam + ",\n\nWe have not yet received payment for invoice " + x.nr + " of " + d(x.datum) + " (" + eu(x.open) + "), which was due on " + d(x.verval) + " — now " + x.d + " days ago — despite our earlier reminder.\n\nWe kindly ask you to pay the amount within 5 days. If there is a problem or a question about this invoice, please let us know right away so we can find a solution together.\n\nKind regards,\n" + wie };
@@ -2677,6 +2710,10 @@ function herinneringenVersturen() {
     rijen.forEach(r => {
       const v = vs.find(x => x.id === r.vordering_id);
       if (!v || v.status !== "verzonden" || v.herinneren === false) { pbAdmin("/rest/v1/betaalherinneringen?id=eq." + r.id + "&status=eq.goedgekeurd", "patch", { status: "geannuleerd", fout: "factuur intussen betaald, gewijzigd of herinneren uitgezet" }, "return=minimal"); return; }
+      if (r.open_bedrag != null && herinneringOpen(v) < Number(r.open_bedrag) - 0.01) {   // 1.86: intussen deels betaald — nooit een herinnering met een te hoog bedrag
+        pbAdmin("/rest/v1/betaalherinneringen?id=eq." + r.id + "&status=eq.goedgekeurd", "patch", { status: "mislukt", fout: "Niet verstuurd: intussen deels betaald (nog € " + herinneringOpen(v).toFixed(2).replace(".", ",") + " open in plaats van € " + Number(r.open_bedrag).toFixed(2).replace(".", ",") + "). Bij de volgende ronde (werkdag, 's ochtends) komt een nieuw voorstel met het juiste bedrag." }, "return=minimal");
+        nok++; return;
+      }
       const aan = String(r.aan || "").split(/[,;]/).map(a => a.trim()).filter(Boolean);
       if (!aan.length || !mailRuimte(aan.length + 1)) { nok++; return; }   // quotum: blijft goedgekeurd, volgend uur
       const claim = pbAdmin("/rest/v1/betaalherinneringen?id=eq." + r.id + "&status=eq.goedgekeurd", "patch", { status: "verstuurd", verstuurd_op: new Date().toISOString(), fout: "" }, "return=representation") || [];
@@ -2706,15 +2743,15 @@ function debiteurenDagelijks(forceer) {
   if (!mailRuimte(3)) return;   // mailquotum bijna op: volgend uur opnieuw (dan pas als gedaan noteren)
   props.setProperty("DEB_DAG", vandaag);   // eerst noteren: een fout halverwege geeft geen tweede ronde vandaag
   try { meldOpruimen(); } catch (e) { }
-  const rapport = { betaald: [], aandacht: [], verwerkt: [], opgemaakt: [], voorgesteld: [], bellen: [], geenYuki: false };
+  const rapport = { betaald: [], deels: [], aandacht: [], verwerkt: [], opgemaakt: [], voorgesteld: [], bellen: [], geenYuki: false };
   try { yukiBetalingen(rapport); } catch (e) { rapport.aandacht.push("Betalingen uit Yuki: " + e.message); }
   try { yukiHerkoppelen(rapport); } catch (e) { rapport.aandacht.push("Yuki-facturen opnieuw koppelen: " + e.message); }   // 1.67
   try { factuurControle(rapport); } catch (e) { rapport.aandacht.push("Controle mailbox: " + e.message); }
   try { herinneringenVoorstellen(rapport); } catch (e) { rapport.aandacht.push("Herinneringen voorstellen: " + e.message); }
   let wacht = 0; try { wacht = (pbAdmin("/rest/v1/betaalherinneringen?status=in.(voorgesteld,mislukt)&select=id", "get") || []).length; } catch (e) { }
   let klik = 0; try { if (PORTAAL.SERVICE_KEY && yukiTabelOk()) klik = (pbAdmin("/rest/v1/yuki_facturen?resultaat=neq.gekoppeld&genegeerd=is.false&select=id", "get") || []).length + yukiPdfWachtNummers().size; } catch (e) { }   // 1.67
-  if (!rapport.betaald.length && !rapport.aandacht.length && !rapport.verwerkt.length && !rapport.opgemaakt.length && !rapport.voorgesteld.length && !rapport.bellen.length) return;   // enkel nieuws (wat al gemeld werd en nog wacht, staat in het Planbord)
-  const pIds = [...new Set([].concat(rapport.betaald.map(x => x.v.project_id), rapport.opgemaakt.map(v => v.project_id)))];
+  if (!rapport.betaald.length && !rapport.deels.length && !rapport.aandacht.length && !rapport.verwerkt.length && !rapport.opgemaakt.length && !rapport.voorgesteld.length && !rapport.bellen.length) return;   // enkel nieuws (wat al gemeld werd en nog wacht, staat in het Planbord)
+  const pIds = [...new Set([].concat(rapport.betaald.map(x => x.v.project_id), rapport.deels.map(x => x.v.project_id), rapport.opgemaakt.map(v => v.project_id)))];
   const projecten = pIds.length ? pbIn("/rest/v1/projecten?", "id", pIds, "&select=id,nummer,klant,naam") : [];
   const pn = (p) => p ? (p.nummer ? p.nummer + " · " : "") + (p.klant || "") : "";
   const eu = (n) => "€ " + Number(n || 0).toFixed(2).replace(".", ",").replace(/\B(?=(\d{3})+(?!\d))/g, ".");
@@ -2724,6 +2761,7 @@ function debiteurenDagelijks(forceer) {
     + (wacht ? "<p style=\"padding:10px 14px;background:#F8EBD2;border-radius:8px\"><b>" + wacht + " herinnering" + (wacht === 1 ? "" : "en") + " wacht" + (wacht === 1 ? "" : "en") + " op je goedkeuring</b> — niets vertrekt zonder jouw klik. <a href=\"" + link + "\">Nakijken in het Planbord</a></p>" : "")
     + (klik ? "<p style=\"padding:10px 14px;background:#E6EEF5;border-radius:8px\"><b>" + klik + " factu" + (klik === 1 ? "ur wacht" : "ren wachten") + " op één klik</b> om te koppelen of de pdf bij de klant te zetten — alles staat al klaar, niets in te vullen. <a href=\"" + linkY + "\">Facturen › Yuki-koppeling</a></p>" : "")
     + blok("Betaald (volgens Yuki)", rapport.betaald.map(x => "Factuur " + H(x.v.factuurnummer) + " · " + H(pn(projecten.find(p => p.id === x.v.project_id))) + " · " + eu(x.bedrag)))
+    + blok("Deels betaald (volgens Yuki)", rapport.deels.map(x => "Factuur " + H(x.v.factuurnummer) + " · " + H(pn(projecten.find(p => p.id === x.v.project_id))) + " · " + eu(x.bedrag) + " ontvangen, nog " + eu(x.open) + " open"))
     + blok("Zelf opvolgen (twee herinneringen, nog niet betaald)", rapport.bellen.map(x => "Factuur " + H(x.v.factuurnummer) + " · " + H(pn(x.p)) + " · " + x.d + " dagen na de vervaldag"))
     + blok("Nieuw voorgesteld", rapport.voorgesteld.map(x => (x.niveau === 1 ? "1e" : "2e") + " herinnering factuur " + H(x.v.factuurnummer) + " · " + H(pn(x.p)) + " · " + eu(x.open) + " · " + x.d + " dagen te laat" + (x.zonderAdres ? " — <b>geen e-mailadres gevonden</b>" : "")))
     + blok("Aandacht", rapport.aandacht.map(H).concat(rapport.opgemaakt.map(v => "Vordering " + (v.nr === 0 ? "voorschot" : "#" + v.nr) + (v.omschrijving ? " (" + H(v.omschrijving) + ")" : "") + " · " + H(pn(projecten.find(p => p.id === v.project_id))) + " staat sinds " + H(String(v.datum).split("-").reverse().join("/")) + " op 'Op te maken'" + (v.yuki && v.yuki.length ? " — Yuki-factuur " + v.yuki.map(y => H(y.factuurnummer) + " (" + eu(y.totaal_incl) + ")").join(", ") + " van dit project staat klaar: <a href=\"" + linkY + "\">koppelen met één klik</a>" : " — geen Yuki-factuur van dit project gevonden. Nog niet gefactureerd in Yuki? Al wel: zie <a href=\"" + linkY + "\">Facturen › Yuki-koppeling</a> (Op te maken)."))))

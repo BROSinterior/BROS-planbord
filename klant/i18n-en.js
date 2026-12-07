@@ -6,6 +6,8 @@
    ===================================================================== */
 (function () {
   const exact = {
+    // 1.86 (script 075): deelbetalingen
+    "Deels betaald": "Partly paid", "Factuurbedrag": "Invoice amount", "Al betaald": "Already paid", "Nog te betalen": "Still to pay",
     // 1.66 (script 062): bankdossier
     "⤓ Voor de bank": "⤓ For the bank", "⤓ Volledig bankdossier (pdf)": "⤓ Complete bank file (pdf)", "⤓ Excel": "⤓ Excel", "facturen": "invoices",
     "Verbouwlening? Bezorg je bank alles in één keer": "Renovation loan? Give your bank everything at once",
@@ -188,6 +190,9 @@
     [/Deze foto kan niet gelezen worden\./, "This photo cannot be read."], [/Foto uploaden mislukte: /, "Photo upload failed: "],
   ];
   const rules = [
+    // 1.86: deelbetalingen ("betaald € 1.000,00 op 05/11/2026", "nog open € 500,00", "Deels betaald, nog € 500,00 te betalen vóór …")
+    [/^(\s*)betaald (€.+?) op (\d{2}\/\d{2}\/\d{4})(\s*)$/, "$1paid $2 on $3$4"], [/^(\s*)nog open (€.+)$/, "$1still open $2"],
+    [/^(\s*)Deels betaald, nog (€.+?) te betalen( vóór (\d{2}\/\d{2}\/\d{4}))?(\s*)$/, (m, a, b, x, d, z) => a + "Partly paid, " + b + " still to pay" + (d ? " by " + d : "") + z],
     [/^(\s*)(\d+) pagina('s)?(\s*)$/, (m, a, n, x, b) => a + n + (n === "1" ? " page" : " pages") + b], [/^(\s*)Gesprek van (.+)$/, "$1Meeting of $2"], [/^(\s*)Ontwerp V(\d+)( — )?/, "$1Design V$2$3"], [/ · feedback graag vóór /, " · feedback please by "], [/^(\s*)Ontwerpronde (\d+)/, "$1Design round $2"],
     [/^(\s*)Wat we aanpasten na je feedback op V(\d+)(\s*)$/, "$1What we changed after your feedback on V$2$3"], [/^(\s*)Ik bevestig ontwerp V(\d+) als basis om verder te werken\.(\s*)$/, "$1I confirm design V$2 as the basis to continue.$3"],
     [/^(\s*)opmerkingen? nog niet verstuurd(\s*)$/, (m, a, b) => a + (m.includes("opmerkingen") ? "comments" : "comment") + " not sent yet" + b], [/^(\s*)Jij: /, "$1You: "], [/^(\s*)op je feedback: /, "$1on your feedback: "],

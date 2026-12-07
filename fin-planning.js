@@ -68,6 +68,14 @@ function finProject(p, f, I, scen) {
     const naam = (v.soort === "voorschot" ? "Voorschot" : v.soort === "slotfactuur" ? "Slotfactuur" : v.soort === "meerwerk" ? "Meerwerk" : "Vordering " + v.nr) + (v.factuurnummer ? " · " + v.factuurnummer : "");
     if (v.status === "verzonden" || v.status === "betaald") {
       const datum = v.datum || String(v.created_at || "").slice(0, 10) || todayIso;
+      const bs = typeof vbVan === "function" ? vbVan(v.id) : [];
+      if (bs.length && c.incl > 0.005) {   // 1.86 (script 075): geregistreerde (deel)betalingen → hun echte datum; wat nog open staat → de vervaldag
+        const k = bedrag / c.incl; const stukken = bs.map(b => ({ datum, bedrag: r2(Number(b.bedrag) * k), cash: b.datum, naam: naam + (bs.length > 1 || v.status !== "betaald" ? " (betaling " + fmtLong(b.datum) + ")" : ""), soort: "gefactureerd" }));
+        const rest = r2(bedrag - finSom(stukken, x => x.bedrag));
+        if (v.status === "betaald") stukken[stukken.length - 1].bedrag = r2(stukken[stukken.length - 1].bedrag + rest);   // afronding
+        else if (Math.abs(rest) > 0.005) stukken.push({ datum, bedrag: rest, cash: nogTe(v.vervaldag || addDays(datum, I.klant_termijn)), naam, soort: "gefactureerd" });
+        stukken.forEach(x => inkomsten.push({ ...x, bruto: x.bedrag })); return;
+      }
       if (v.status === "betaald") { inkomsten.push({ datum, bedrag, bruto: bedrag, cash: v.betaald_op || v.vervaldag || addDays(datum, I.klant_termijn), naam, soort: "gefactureerd" }); return; }
       // nog niet betaald (deels betaald volgens Yuki: enkel het openstaande deel komt nog binnen)
       const verwacht = nogTe(v.vervaldag || addDays(datum, I.klant_termijn));
