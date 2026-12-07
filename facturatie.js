@@ -719,7 +719,27 @@ function vFacturatie(p) {
           + (openL.length ? rij("Nog te betalen (verzonden)", som(openL, (v) => 1 - fBet(v))) : "")
           + (opg.length ? rij("Opgemaakt, nog niet verzonden", som(opg)) : ""); })()}
       <tr class="tot"><td colspan="4"><b>Nog te factureren (contract + meerwerk − gefactureerd/opgemaakt)</b></td><td class="r num"><b>${eur2(contract + meerwerk - gefact - open)}</b></td><td></td><td></td><td></td></tr></tbody></table></div></div>`;
-  return kpi + waarschuwing + grid + (typeof vAfPanel === "function" ? vAfPanel(p) : "") + klant;   // 1.49: facturen van aannemers (af-beheer.js, script 047)
+  return kpi + waarschuwing + finAfsluitingHtml(p, vs, calcs, contract + meerwerk - gefact - open) + grid + (typeof vAfPanel === "function" ? vAfPanel(p) : "") + klant;   // 1.49: facturen van aannemers (af-beheer.js, script 047)
+}
+/* 1.87 (script 076): financiële afsluiting — zodra het project voorlopig opgeleverd is: per factuur betaald (op tijd of hoeveel
+   dagen na de vervaldag, ook bij deelbetalingen), wat nog openstaat, wat nog op te maken of te factureren is, en de inhouding */
+function finAfsluitingHtml(p, vs, calcs, nogTeFact) {
+  if (!p.voorlopig_opgeleverd_op && p.status !== "voorlopig") return "";
+  const dagen = (a, b) => Math.round((new Date(b + "T12:00:00Z") - new Date(a + "T12:00:00Z")) / 864e5);
+  const rijen = vs.filter(vordLocked).map(v => { const b = vordBetaling(v, calcs[v.id]);
+    const laatste = v.status === "betaald" ? (b.bs.length ? b.bs[b.bs.length - 1].datum : v.betaald_op) : null;
+    const laat = v.vervaldag ? (v.status === "betaald" ? (laatste ? Math.max(0, dagen(v.vervaldag, String(laatste).slice(0, 10))) : null) : Math.max(0, dagen(v.vervaldag, todayIso))) : null;
+    return { v, b, laatste, laat }; });
+  const open = rijen.reduce((t, x) => t + x.b.open, 0); const opg = vs.filter(v => !vordLocked(v));
+  const inh = typeof opOf === "function" ? opOf(p.id).reduce((t, o) => t + Number((o.betaling || {}).inhouding || 0), 0) : 0;
+  const ok = open < 0.01 && !opg.length && nogTeFact < 0.5;
+  const stand = (x) => x.v.status === "betaald" ? `<span class="pill ${x.laat > 0 ? "st-offerte" : "st-afgerond"}">${x.laat > 0 ? x.laat + " d te laat" : "op tijd"}</span>${x.laatste ? `<small class="muted" style="display:block">betaald ${esc(fmtLong(String(x.laatste).slice(0, 10)))}${x.b.bs.length > 1 ? " · " + x.b.bs.length + " betalingen" : ""}</small>` : ""}`
+    : `<span class="pill ${x.laat > 0 ? "late" : "st-lopend"}">${x.b.deels ? "deels betaald" : "open"}${x.laat > 0 ? " · " + x.laat + " d over vervaldag" : ""}</span>`;
+  return `<div class="panel fin-afsl" style="margin-bottom:16px"><div class="panel-head"><div><h3>Financiële afsluiting ${ok ? `<span class="pill st-afgerond">in orde</span>` : `<span class="pill st-offerte">nog op te volgen</span>`}</h3><div class="muted" style="font-size:12px;margin-top:2px">${p.restpunten_af_op ? "Alle opleverpunten afgewerkt op " + esc(fmtLong(p.restpunten_af_op)) + (p.fin_check_op ? " · gemeld aan de projectleider" : "") : "Het project is voorlopig opgeleverd; de controle wordt gemeld zodra alle restpunten afgewerkt zijn."}</div></div></div>
+    <div class="tw"><table class="t"><thead><tr><th>Factuur</th><th class="num">Vervaldag</th><th class="r">Incl. btw</th><th class="r">Nog open</th><th>Betaling</th></tr></thead><tbody>
+      ${rijen.map(x => `<tr><td><b class="num">${esc(x.v.factuurnummer || (x.v.nr === 0 ? "voorschot" : "#" + x.v.nr))}</b><small class="muted" style="display:block">${esc(x.v.omschrijving || VORD_SOORT[x.v.soort] || "")}</small></td><td class="num">${x.v.vervaldag ? esc(fmtLong(x.v.vervaldag)) : "—"}</td><td class="r num">${eur2(x.b.incl)}</td><td class="r num ${x.b.open > 0.009 ? "neg" : "muted"}">${x.b.open > 0.009 ? eur2(x.b.open) : "—"}</td><td>${stand(x)}</td></tr>`).join("") || `<tr><td colspan="5" class="muted">Nog geen verzonden facturen.</td></tr>`}</tbody>
+      <tfoot><tr class="tot"><td colspan="3"><b>Nog te ontvangen</b></td><td class="r num"><b>${eur2(open)}</b></td><td></td></tr></tfoot></table></div>
+    ${opg.length || nogTeFact > 0.5 || inh > 0.01 ? `<div style="padding:8px 16px 12px;font-size:13px">${opg.length ? `<div>⚠ ${opg.length} factu${opg.length === 1 ? "ur staat" : "ren staan"} nog op <b>Op te maken</b>.</div>` : ""}${nogTeFact > 0.5 ? `<div>⚠ Volgens de meetstaat is nog <b>${eur2(nogTeFact)}</b> excl. btw niet gefactureerd (slotfactuur?).</div>` : ""}${inh > 0.01 ? `<div>Inhouding bij de oplevering: <b>${eur2(inh)}</b> — vrijgeven en factureren als alle punten afgewerkt zijn.</div>` : ""}</div>` : ""}</div>`;
 }
 /* regels voor "de rest" van gekozen loten: lot-% als alle posten gelijk staan, anders per post */
 function restRegels(pid, soort, lots, calcs) {

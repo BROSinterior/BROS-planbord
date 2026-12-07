@@ -2,6 +2,44 @@
 
 De nieuwste versie staat bovenaan. (Vanaf 1.48 houdt `version.json` enkel de laatste versie bij; het Planbord vraagt dat bestand elke 5 minuten op.)
 
+## 1.87.0 — 2026-12-07 (databasescript 076, nieuw drive/Code.gs online zetten, pushen)
+
+**De oplevering als traject:** van de afspraak ter plaatse tot de stille definitieve oplevering.
+- **Fasen:** nieuwe fasen *Oplevering* en *Waarborgtermijn* (achteraan), met standaardtaken. De projectfase schuift vanzelf mee: voorlopig opgeleverd → *Oplevering*, alle restpunten afgewerkt → *Waarborgtermijn*. De klant ziet die stappen in zijn portaal.
+- **Oplevering inplannen:** op het tabblad *Werf › Oplevering* plan je de rondgang als afspraak op de werf. De klant staat al aangevinkt; de aannemers vink je zelf aan. De afspraak komt in de agenda en in de portalen van de deelnemers. Werkt ook voor de standaardtaak *Oplevering ter plaatse*.
+- **Status Voorlopig opgeleverd:**
+  - een ondertekend PV van het volledige project (of zelf aangevinkt in Naservice) zet het project op *Voorlopig opgeleverd*;
+  - de statusknop toont het traject: *restpunten* of *waarborgtermijn tot …*;
+  - *Afgerond* heet voortaan *Opgeleverd* en volgt op de definitieve oplevering;
+  - ongedaan maken zet de status terug;
+  - Projecten, rapporten, uren, werfmodus en zoeken tellen voorlopig opgeleverde projecten mee als lopend werk.
+- **Het traject in vier stappen** bovenaan het tabblad Oplevering: voorlopig opgeleverd, restpunten, waarborgtermijn (met de resterende dagen) en definitief.
+- **Aannemers:**
+  - de puntenmail vermeldt de voorlopige oplevering en de waarborgtermijn;
+  - aannemers zonder punten krijgen een aparte melding, en bij de definitieve oplevering krijgen alle aannemers een melding;
+  - herinneringen voor opleverpunten: 3 werkdagen vóór de deadline, op de deadline, daarna wekelijks (maximum 3 keer), gebundeld per aannemer en enkel op werkdagen;
+  - na de 2e herinnering te laat krijgt de projectleider een melding.
+- **Financiële afsluiting** zodra alle restpunten afgewerkt zijn:
+  - per factuur: betaald op tijd of hoeveel dagen na de vervaldag (ook bij deelbetalingen), wat nog openstaat, wat nog op te maken of te factureren is, en de inhouding;
+  - een kaart in Facturatie en een mail aan de projectleider (BROS in cc);
+  - staat er iets open, dan komt er een taak *Saldo opvolgen*.
+- **Definitieve oplevering:**
+  - na afloop van de termijn gebeurt ze *stil* voor de klant: het pv staat in zijn portaal, zonder mail;
+  - een vervroegde oplevering door BROS wordt nog gemaild;
+  - staan er bij het einde nog naservice- of opleverpunten open, dan levert het Planbord niet automatisch op. BROS krijgt één melding en beslist in Naservice: definitief opleveren met voorbehoud of de termijn verlengen.
+- **Tevredenheid:**
+  - als alle opleverpunten afgewerkt zijn, vraagt het klantenportaal drie scores (algemeen, communicatie, afwerking) en een opmerking (*Later* verbergt de vraag 14 dagen);
+  - een tevreden klant (4 of 5) krijgt een knop voor een Google-review (link in *Instellingen › Klantenportaal*);
+  - de projectleider krijgt een mail, en de antwoorden staan in Naservice.
+- **Script 076:**
+  - status `voorlopig` en de kolommen `restpunten_af_op`, `fin_check_op`/`fin_check`, `aannemers_voorlopig_op`/`aannemers_definitief_op`, `definitief_wacht_op`;
+  - herinneringskolommen bij de opleverpunten;
+  - de fasen en een uitgebreide `project_fase_bereken`;
+  - triggers die status en restpunten bijhouden;
+  - tabel `klant_tevredenheid` met de functies `klant_tevredenheid_geef` en `klant_tevredenheid_review`, en de view `klant_mijn_tevredenheid`.
+  - Bestaande dossiers in naservice krijgen de juiste status, zonder een golf mails.
+- **Tests:** `tests/t87.py` en `tests/t87_gs.js`.
+
 ## 1.86.0 — 2026-12-07 (databasescript 075, nieuw drive/Code.gs online zetten, pushen)
 
 **Deelbetalingen.** Een verzonden factuur kan nu in delen betaald worden, in plaats van enkel *betaald* of *niet betaald*.

@@ -19,7 +19,7 @@ const fmt = (s) => { if (!s) return "—"; const [y, m, d] = s.slice(0, 10).spli
 const tijd = (t) => t ? String(t).slice(0, 5) : "";
 const MAAND = ["januari", "februari", "maart", "april", "mei", "juni", "juli", "augustus", "september", "oktober", "november", "december"];
 const fmtLang = (s) => { if (!s) return "—"; const d = new Date(s.slice(0, 10) + "T00:00:00"); return `${d.getDate()} ${MAAND[d.getMonth()]} ${d.getFullYear()}`; };
-const PROJ_STATUS = { offerte: "In offerte", lopend: "In uitvoering", on_hold: "Even gepauzeerd", afgerond: "Opgeleverd", verloren: "Niet doorgegaan" };
+const PROJ_STATUS = { offerte: "In offerte", lopend: "In uitvoering", on_hold: "Even gepauzeerd", voorlopig: "Voorlopig opgeleverd", afgerond: "Opgeleverd", verloren: "Niet doorgegaan" };   // 1.87: voorlopig opgeleverd
 const MS_STATUS = { offerte: "Offerte", akkoord: "Akkoord", meerwerk: "Meerwerk", minwerk: "Minwerk" };
 const VORD_SOORT = { voorschot: "Voorschot", vordering: "Vordering", slotfactuur: "Slotfactuur", meerwerk: "Meerwerkfactuur" };
 const VORD_STATUS = { verzonden: "Te betalen", betaald: "Betaald" };
@@ -48,7 +48,7 @@ async function loadAll(stil) {
       all = all.concat(r.data || []); if (!r.data || r.data.length < PAGE) return all;
     } };
   const opt = (v) => q(v).catch(() => []);   // views van recente databasescripts: ontbreken ze nog, dan gewoon leeg
-  const [me, projecten, meetstaat, vorderingen, regels, planning, uren, documenten, team, ik, fasen, loten, inst, goedkeuringen, notities, notitieTaken, mijnTaken, planTaken, werfverslagen, assistent, chat, keuzes, keuzeOpties, mwAanvragen, werfpunten, werfFotos, werfUpdates, woningdossier, tekenaars, afspraken, aanFacturen, vergaderverslagen, ontwerpRondes, ontwerpDocs, ontwerpFeedback, taakPunten, nsOpl, nsPunten, nsTijdlijn, opl, oplDocs, oplPunten, vordBet] = await Promise.all([
+  const [me, projecten, meetstaat, vorderingen, regels, planning, uren, documenten, team, ik, fasen, loten, inst, goedkeuringen, notities, notitieTaken, mijnTaken, planTaken, werfverslagen, assistent, chat, keuzes, keuzeOpties, mwAanvragen, werfpunten, werfFotos, werfUpdates, woningdossier, tekenaars, afspraken, aanFacturen, vergaderverslagen, ontwerpRondes, ontwerpDocs, ontwerpFeedback, taakPunten, nsOpl, nsPunten, nsTijdlijn, opl, oplDocs, oplPunten, vordBet, tevr] = await Promise.all([
     sb.from("profiles").select("id,name,email,role").eq("id", S.session.user.id).maybeSingle().then(r => r.data),
     q("klant_project"), q("klant_meetstaat"), q("klant_vorderingen"), q("klant_vordering_regels"), q("klant_planning"), q("klant_uren"),
     q("klant_documenten"), q("klant_team"), q("klant_ik"), q("fasen"), sb.from("loten_v").select("*").then(r => r.error || !(r.data || []).length ? q("loten") : r.data),
@@ -61,12 +61,12 @@ async function loadAll(stil) {
     sb.from("klant_werfverslagen").select("*").then(r => r.error ? [] : (r.data || [])),
     sb.from("instellingen").select("value").eq("key", "assistent").maybeSingle().then(r => r.data?.value || null),
     sb.from("klant_assistent_berichten").select("*").order("created_at").then(r => r.error ? [] : (r.data || [])),
-    opt("klant_keuzes"), opt("klant_keuze_opties"), opt("klant_meerwerk_aanvragen"), opt("klant_vaststellingen"), opt("klant_werf_fotos"), opt("klant_werf_updates"), opt("klant_woningdossier"), opt("klant_tekenaars"), opt("klant_afspraken"), opt("klant_aannemer_facturen"), opt("klant_vergaderverslagen"), opt("klant_ontwerp_rondes"), opt("klant_ontwerp_documenten"), opt("klant_ontwerp_feedback"), opt("klant_taak_punten"), opt("klant_oplevering"), opt("klant_naservice_punten"), opt("klant_naservice_tijdlijn"), opt("klant_opleveringen"), opt("klant_oplevering_documenten"), opt("klant_opleverpunten"), opt("klant_vordering_betalingen"),   // 1.86: deelbetalingen (script 075) · 1.85: oplevering (script 074)
+    opt("klant_keuzes"), opt("klant_keuze_opties"), opt("klant_meerwerk_aanvragen"), opt("klant_vaststellingen"), opt("klant_werf_fotos"), opt("klant_werf_updates"), opt("klant_woningdossier"), opt("klant_tekenaars"), opt("klant_afspraken"), opt("klant_aannemer_facturen"), opt("klant_vergaderverslagen"), opt("klant_ontwerp_rondes"), opt("klant_ontwerp_documenten"), opt("klant_ontwerp_feedback"), opt("klant_taak_punten"), opt("klant_oplevering"), opt("klant_naservice_punten"), opt("klant_naservice_tijdlijn"), opt("klant_opleveringen"), opt("klant_oplevering_documenten"), opt("klant_opleverpunten"), opt("klant_vordering_betalingen"), opt("klant_mijn_tevredenheid"),   // 1.87: tevredenheid (script 076) · 1.86: deelbetalingen (script 075) · 1.85: oplevering (script 074)
       // 1.77: naservice (script 069) · 1.63: ontwerptraject en to-do-checklists (script 059)   // 1.54: gecontroleerde vergaderverslagen die BROS expliciet deelde (script 051) · 1.49: facturen van aannemers die BROS voor de klant zichtbaar zette (script 047)
   ]);
   S.me = me; S.voorbeeldFout = false;
   if (VB.rol) { const vb = await VB.laad(sb); if (vb && me && me.role === "beheer") { S.me = { ...me, role: "klant", name: vb.naam }; VB.balk(); } else S.voorbeeldFout = true; }
-  S.data = { vordBet, opl, oplDocs, oplPunten, nsOpl, nsPunten, nsTijdlijn, ontwerpRondes, ontwerpDocs, ontwerpFeedback, taakPunten, vergaderverslagen, aanFacturen, afspraken, tekenaars, keuzes, keuzeOpties, mwAanvragen, werfpunten, werfFotos, werfUpdates, woningdossier, assistent, chat, werfverslagen, planTaken, projecten: projecten.sort((a, b) => (b.nummer || "").localeCompare(a.nummer || "")), meetstaat, vorderingen, regels, planning, uren, documenten, team, ik, fasen: fasen.filter(f => f.actief !== false).sort((a, b) => a.nr - b.nr), loten: Object.fromEntries(loten.map(l => [l.nr, l])), inst, goedkeuringen: goedkeuringen.sort((a, b) => (b.voorgelegd_op || "").localeCompare(a.voorgelegd_op || "")), notities: notities.sort((a, b) => (b.datum || "").localeCompare(a.datum || "")), notitieTaken, mijnTaken: mijnTaken.sort((a, b) => (a.status === "done") - (b.status === "done") || (a.eind || "9").localeCompare(b.eind || "9")) };
+  S.data = { tevr, vordBet, opl, oplDocs, oplPunten, nsOpl, nsPunten, nsTijdlijn, ontwerpRondes, ontwerpDocs, ontwerpFeedback, taakPunten, vergaderverslagen, aanFacturen, afspraken, tekenaars, keuzes, keuzeOpties, mwAanvragen, werfpunten, werfFotos, werfUpdates, woningdossier, assistent, chat, werfverslagen, planTaken, projecten: projecten.sort((a, b) => (b.nummer || "").localeCompare(a.nummer || "")), meetstaat, vorderingen, regels, planning, uren, documenten, team, ik, fasen: fasen.filter(f => f.actief !== false).sort((a, b) => a.nr - b.nr), loten: Object.fromEntries(loten.map(l => [l.nr, l])), inst, goedkeuringen: goedkeuringen.sort((a, b) => (b.voorgelegd_op || "").localeCompare(a.voorgelegd_op || "")), notities: notities.sort((a, b) => (b.datum || "").localeCompare(a.datum || "")), notitieTaken, mijnTaken: mijnTaken.sort((a, b) => (a.status === "done") - (b.status === "done") || (a.eind || "9").localeCompare(b.eind || "9")) };
   if (!S.project || !projecten.some(p => p.id === S.project)) S.project = projecten[0]?.id || null;
   if (VB.rol) { let t = null; try { t = sessionStorage.getItem("bros.vb.taal"); } catch (e) { } zetTaal(t || (ik[0] && ik[0].taal === "en" ? "en" : "nl"), false); }
   else if (!taalGekozen()) zetTaal(ik[0] && ik[0].taal === "en" ? "en" : "nl", false);   // eigen keuze op dit toestel › taal van het contact › Nederlands
@@ -157,11 +157,11 @@ function vWelkom(p) {
   const inst = D().inst; const fasen = D().fasen; const nu = p.fase_nr;
   const plan = Object.fromEntries(D().planning.filter(x => x.project_id === p.id).map(x => [x.fase_nr, x]));
   const lead = D().team.find(t => t.id === p.lead);
-  const status = p.status === "afgerond" ? "Je project is opgeleverd." : nu && stapNr(nu) ? `Je project zit in stap ${stapNr(nu)}: <b>${esc(faseNaam(nu))}</b>.` : `Status: ${PROJ_STATUS[p.status] || p.status}.`;
+  const status = p.status === "afgerond" ? "Je project is opgeleverd." : p.status === "voorlopig" && !(nu && stapNr(nu)) ? "Je project is voorlopig opgeleverd." : nu && stapNr(nu) ? `Je project zit in stap ${stapNr(nu)}: <b>${esc(faseNaam(nu))}</b>.` : `Status: ${PROJ_STATUS[p.status] || p.status}.`;
   const open = D().goedkeuringen.filter(g => g.project_id === p.id && gkOpenVoorMij(g));
   return `<div class="hero"><div class="eyebrow">${esc(p.nummer || "")} · ${nt(p.naam || "")}</div><h1>Welkom, ${esc(voornaam())}</h1>
       <p class="lead">${nt((TAAL === "en" && inst.welkom_en) || inst.welkom || "")}</p></div>
-    ${typeof oplWelkom === "function" ? oplWelkom(p) : ""}${typeof nsWelkom === "function" ? nsWelkom(p) : ""}
+    ${typeof oplWelkom === "function" ? oplWelkom(p) : ""}${typeof nsWelkom === "function" ? nsWelkom(p) : ""}${tvWelkom(p)}
     ${typeof koWacht === "function" && koWacht(p) ? `<div class="notice" style="border-color:var(--blue);background:var(--blue-soft)"><div><b>${koWacht(p) === 1 ? "Er wacht een ontwerp op je feedback" : `Er wachten ${koWacht(p)} ontwerpen op je feedback`}</b><div class="muted" style="font-size:13px">Bekijk het verslag en de presentatie en zet je opmerkingen rechtstreeks op het ontwerp.</div></div><button class="btn primary" data-tab="ontwerp">Bekijken →</button></div>` : ""}
     ${(() => { const mt = D().mijnTaken.filter(t => t.project_id === p.id && t.status !== "done"); return mt.length ? `<div class="notice" style="border-color:var(--blue);background:var(--blue-soft)"><div><b>${mt.length === 1 ? "Er staat een actiepunt voor jou open" : `Er staan ${mt.length} actiepunten voor jou open`}</b><div class="muted" style="font-size:13px">${mt.slice(0, 3).map(t => nt(t.titel) + (t.eind ? " · vóór " + fmt(t.eind) : "")).join(" · ")}${mt.length > 3 ? " · …" : ""}</div></div><button class="btn primary" data-tab="verslagen">Bekijken →</button></div>` : ""; })()}
     ${(() => { const tb = teBetalen(p).filter(v => vordOpen(v) > 0.005); if (!tb.length) return ""; const vv = tb.filter(vervallen); const tot = tb.reduce((s, v) => s + vordOpen(v), 0);
@@ -617,6 +617,45 @@ async function dossierPdf(p, knop) {
     S.dossier = null; render();
   } catch (e) { toast("Pdf maken mislukt: " + (e.message || e), 7000); if (knop) { knop.disabled = false; render(); } }
 }
+/* ---------- 1.87 (script 076): tevredenheidsvraag — als alle opleverpunten afgewerkt zijn ----------
+   Drie vragen (algemeen, communicatie, afwerking) en een opmerking. Een tevreden klant (4 of 5) met een reviewlink in de
+   instellingen krijgt daarna een knop om een Google-review te schrijven. "Later" verbergt de vraag 14 dagen op dit toestel. */
+const tvLaterKey = (p) => "bros.klant.tv.later." + p.id;
+function tvOpen(p) {
+  if (VB.rol) return false;   // voorbeeldweergave van BROS: niets invullen
+  const o = (D().nsOpl || []).find(x => x.project_id === p.id);
+  if (!o || !(o.restpunten_af_op || o.definitief_opgeleverd_op)) return false;
+  if ((D().tevr || []).some(t => t.project_id === p.id)) return false;
+  try { const l = Number(localStorage.getItem(tvLaterKey(p)) || 0); if (l && Date.now() - l < 14 * 864e5) return false; } catch (e) { }
+  return true;
+}
+function tvSterren(naam, label) {
+  return `<div class="tv-vraag"><div class="tv-label">${label}</div><div class="tv-sterren" role="radiogroup" aria-label="${esc(label)}">${[5, 4, 3, 2, 1].map(n => `<label title="${n}/5"><input type="radio" name="${naam}" value="${n}"><span>★</span></label>`).join("")}</div></div>`;
+}
+function tvWelkom(p) {
+  const bedankt = S.tvBedankt && S.tvBedankt.pid === p.id ? S.tvBedankt : null;
+  if (bedankt) { const url = (D().inst || {}).review_url;
+    return `<div class="panel tv-panel" style="margin-bottom:16px"><div class="panel-body"><h2 style="margin:0 0 6px">Dank je wel!</h2><p style="margin:0">Je antwoorden helpen ons om nog beter te worden.</p>${bedankt.totaal >= 4 && url ? `<p style="margin:14px 0 0">Wil je je ervaring ook met anderen delen? Een korte review betekent veel voor ons.</p><p style="margin:12px 0 0"><a class="btn primary" href="${esc(safeUrl(url))}" target="_blank" rel="noopener" data-tv="review" data-pid="${p.id}">Schrijf een review</a></p>` : ""}</div></div>`; }
+  if (!tvOpen(p)) return "";
+  return `<div class="panel tv-panel" style="margin-bottom:16px"><div class="panel-body"><h2 style="margin:0 0 4px">Hoe tevreden ben je?</h2><p class="muted" style="margin:0 0 12px">Alle punten van de oplevering zijn afgewerkt. Drie korte vragen — het duurt een halve minuut.</p>
+    <form id="tv_form" data-pid="${p.id}">${tvSterren("totaal", "Algemeen")}${tvSterren("communicatie", "Communicatie met BROS")}${tvSterren("afwerking", "Afwerking van de werken")}
+      <div class="tv-vraag" style="display:block"><label class="tv-label" for="tv_opm">Wil je nog iets kwijt? (optioneel)</label><textarea id="tv_opm" name="opmerking" rows="2" maxlength="2000" style="width:100%;margin-top:6px"></textarea></div>
+      <div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap"><button class="btn primary" type="submit">Versturen</button><button class="btn ghost" type="button" data-tv="later" data-pid="${p.id}">Later</button></div></form></div></div>`;
+}
+document.addEventListener("submit", async (e) => {
+  const f = e.target; if (!f || f.id !== "tv_form") return; e.preventDefault();
+  const v = (n) => { const x = f.querySelector(`input[name="${n}"]:checked`); return x ? Number(x.value) : 0; };
+  if (!v("totaal")) { toast(tr("Kies minstens een score bij Algemeen."), 5000); return; }
+  const knop = f.querySelector('button[type="submit"]'); knop.disabled = true;
+  const pid = f.dataset.pid; const { error } = await sb.rpc("klant_tevredenheid_geef", { p_project: pid, p_totaal: v("totaal"), p_communicatie: v("communicatie"), p_afwerking: v("afwerking"), p_opmerking: (f.querySelector("#tv_opm").value || "").trim() });
+  if (error) { knop.disabled = false; toast(tr("Niet verstuurd: ") + error.message, 6000); return; }
+  (D().tevr = D().tevr || []).push({ project_id: pid, totaal: v("totaal") }); S.tvBedankt = { pid, totaal: v("totaal") }; render();
+});
+document.addEventListener("click", (e) => {
+  const el = e.target.closest("[data-tv]"); if (!el) return;
+  if (el.dataset.tv === "later") { try { localStorage.setItem(tvLaterKey({ id: el.dataset.pid }), String(Date.now())); } catch (x) { } render(); return; }
+  sb.rpc("klant_tevredenheid_review", { p_project: el.dataset.pid }).then(() => { });
+});
 /* ---------- 1.66 (script 062): bankdossier voor een verbouwlening ----------
    Per factuur één pdf "voor de bank": de vorderingsstaat (wat deze factuur dekt per onderdeel, wat vroeger gefactureerd is, het
    cumulatief en wat nog rest, met de verklaring van de projectverantwoordelijke) gevolgd door de factuur-pdf zelf.
@@ -958,7 +997,7 @@ const kzVanProject = (p) => (D().keuzes || []).filter(k => k.project_id === p.id
 const kzOptiesVan = (k) => (D().keuzeOpties || []).filter(o => o.keuze_id === k.id).sort((a, b) => (a.volgorde || 0) - (b.volgorde || 0));
 const mwVanProject = (p) => (D().mwAanvragen || []).filter(a => a.project_id === p.id).sort((a, b) => (b.created_at || "").localeCompare(a.created_at || ""));
 const wpVanProject = (p) => (D().werfpunten || []).filter(v => v.project_id === p.id).sort((a, b) => (b.nr || 0) - (a.nr || 0));
-const werfTab = (p) => p.status === "lopend" || p.status === "afgerond" || wpVanProject(p).length > 0 || (D().werfFotos || []).some(f => f.project_id === p.id);
+const werfTab = (p) => p.status === "lopend" || p.status === "voorlopig" || p.status === "afgerond" || wpVanProject(p).length > 0 || (D().werfFotos || []).some(f => f.project_id === p.id);
 const kzBtw = (p) => (p.btw_tarief == null || p.btw_tarief === "" ? 6 : Number(p.btw_tarief) || 0) / 100;   // 0 % (btw verlegd) blijft 0 %
 const kzMeer = (o, p) => { const m = Number(o.meerprijs) || 0; if (!m) return `<span class="muted">inbegrepen</span>`; return `<b>${m > 0 ? "+ " : "− "}${eur(Math.abs(m))}</b> <span class="muted">excl. btw · ${eur(Math.abs(m) * (1 + kzBtw(p)))} incl.</span>`; };
 const fotoUrl = (u) => { const base = String(cfg.supabaseUrl || "").replace(/\/+$/, ""); return base && String(u || "").startsWith(base + "/storage/v1/object/public/werf/") ? String(u) : ""; };   // enkel foto's uit de eigen opslag

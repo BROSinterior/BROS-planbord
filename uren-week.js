@@ -77,7 +77,7 @@ function uwGaGeboekt(e, uid) {
 /** project raden uit de titel (klantnaam of projectnummer), anders het laatst gebruikte project */
 function uwGaProject(e, uid) {
   const t = String(e.titel || "").toLowerCase() + " " + String(e.plaats || "").toLowerCase();
-  const p = Object.values(S.projecten || {}).filter(x => ["lopend", "offerte"].includes(x.status) && ((x.nummer && t.includes(String(x.nummer))) || (x.klant && x.klant.length >= 4 && t.includes(x.klant.toLowerCase().split(/\s+/)[0]))))[0];
+  const p = Object.values(S.projecten || {}).filter(x => ["lopend", "voorlopig", "offerte"].includes(x.status) && ((x.nummer && t.includes(String(x.nummer))) || (x.klant && x.klant.length >= 4 && t.includes(x.klant.toLowerCase().split(/\s+/)[0]))))[0];
   return (p && p.id) || uwLaatsteProject(uid);
 }
 const uwAfspraken = (uid, van, tot) => Object.values(S.taken || {}).filter(t => t.afspraak && (t.assignee === uid || (t.afspraak_team || []).includes(uid)) && t.start && t.start >= van && t.start <= tot && uwAfsVak(t));

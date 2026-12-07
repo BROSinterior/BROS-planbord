@@ -97,7 +97,7 @@ const blobUrl = (b) => { try { return URL.createObjectURL(b); } catch (e) { retu
 /* ---------- data ---------- */
 async function loadBase() {
   const [p, u, l] = await Promise.all([
-    sb.from("projecten").select("id,nummer,klant,naam,status,adres,gemeente").in("status", ["lopend", "on_hold", "offerte"]).order("nummer", { ascending: false }),
+    sb.from("projecten").select("id,nummer,klant,naam,status,adres,gemeente").in("status", ["lopend", "voorlopig", "on_hold", "offerte"]).order("nummer", { ascending: false }),
     sb.from("profiles").select("id,name,role,active,initials,color"),
     sb.from("loten_v").select("nr,naam").then(r => r.error ? sb.from("loten").select("nr,naam") : r),
   ]);

@@ -39,7 +39,7 @@ ctx.pbAdmin = (p, m, b, prefer) => {
   if (m === "patch") { patches.push([p, b]); if (p.startsWith("/rest/v1/projecten")) Object.assign(PROJ, b); return []; }
   if (m === "post") { posts.push([p, b]); return [{ id: "doc1" }]; }
   if (p.startsWith("/rest/v1/naservice_gebeurtenissen")) { const m2 = /punt_id=eq\.([0-9a-f-]+)/.exec(p); if (p.includes("soort=eq.definitief")) return [{ id: "edef" }]; return EV.filter(e => !m2 || e.punt_id === m2[1]); }
-  if (p.startsWith("/rest/v1/naservice_punten")) return PUNTEN.slice();
+  if (p.startsWith("/rest/v1/naservice_punten")) return PUNTEN.filter(n => !p.includes("status=not.in.(afgesloten,geweigerd)") || (n.status !== "afgesloten" && n.status !== "geweigerd"));   // 1.87: open punten tellen
   if (p.startsWith("/rest/v1/projecten?voorlopig")) return [Object.assign({}, PROJ)];
   if (p.startsWith("/rest/v1/projecten")) return [Object.assign({}, PROJ)];
   if (p.startsWith("/rest/v1/project_contacten")) return [{ project_id: P, contact_id: CK, rol: "bouwheer" }, { project_id: P, contact_id: CA, rol: "aannemer" }];
@@ -65,23 +65,32 @@ mails = []; gmails = []; let fout; try { T.naserviceMail({ id: N1, token: "x" })
 ok("naservicemail vraagt een geldige login", fout && /login/.test(fout), fout);
 r = T.naserviceMail({ id: N2, token: "ok" });
 ok("naservicemail: enkel een punt dat de klant zelf ziet", r.ok === false && /Niet gevonden/.test(r.error), r);
-// automatische definitieve oplevering (termijn verstreken)
+// termijn verstreken met open punten (1.87): niet automatisch — BROS krijgt één melding en beslist
 mails = []; gmails = []; patches = []; posts = []; bestanden = [];
 T.naserviceOpleveringen();
-ok("termijn verstreken → definitief op de einddatum, automatisch", PROJ.definitief_opgeleverd_op === DEF_ISO && PROJ.definitief_automatisch === true, PROJ);
+ok("1.87: termijn verstreken met open punten → niet automatisch, één melding aan BROS", !PROJ.definitief_opgeleverd_op && PROJ.definitief_wacht_op && gmails.length === 1 && /Beslissen/.test(gmails[0].subject) && bestanden.length === 0 && !mails.length, [PROJ.definitief_opgeleverd_op, gmails.map(m => m.subject)]);
+// BROS beslist: definitief op de einddatum, met de open punten als voorbehoud
+gmails = []; PROJ.definitief_opgeleverd_op = DEF_ISO; PROJ.definitief_automatisch = false;
+T.naserviceOpleveringen();
+ok("termijn verstreken → definitief op de einddatum (door BROS, na de melding)", PROJ.definitief_opgeleverd_op === DEF_ISO, PROJ);
 ok("proces-verbaal (pdf) in Documenten/Oplevering", bestanden.length === 1 && bestanden[0].pad === "Documenten/Oplevering" && bestanden[0].blob.type === "application/pdf" && /^PV definitieve oplevering 260099/.test(bestanden[0].blob.naam), bestanden.map(b => b.pad + " " + b.blob.naam));
 const html = bestanden[0] ? bestanden[0].blob.html : "";
-ok("pv: voorbehoud met de open punten, termijn en datums", /Voorbehoud/.test(html) && /NS-001/.test(html) && /NS-002/.test(html) && /12 maanden/.test(html) && new RegExp(nl(VO_ISO)).test(html) && new RegExp(nl(DEF_ISO)).test(html) && /na afloop van de termijn/.test(html), html.slice(0, 300));
+ok("pv: voorbehoud met de open punten, termijn en datums", /Voorbehoud/.test(html) && /NS-001/.test(html) && /NS-002/.test(html) && /12 maanden/.test(html) && new RegExp(nl(VO_ISO)).test(html) && new RegExp(nl(DEF_ISO)).test(html) && /De werken worden op/.test(html), html.slice(0, 300));
 ok("pv: geen prijzen", !/€/.test(html));
 ok("pv gekoppeld en gedeeld met de klant (zonder dubbele documentmail)", PROJ.definitief_pv_drive_id === "drvPV" && posts.some(([p, b]) => /documenten/.test(p) && b[0].gedeeld === true) && patches.some(([p, b]) => /documenten\?id=eq\.doc1/.test(p) && b.gemeld_klant === true), [posts, patches.map(x => x[0])]);
-ok("recente oplevering: klant gemaild met het pv als bijlage, BROS ook", mails.some(m => m.to === "klant@test.local" && /Definitieve oplevering/.test(m.subject) && m.opt.attachments && m.opt.attachments.length === 1) && gmails.some(m => m.to === "noa@test.local" && /Definitief opgeleverd/.test(m.subject)), mails.map(m => m.to).concat(gmails.map(m => m.to)));
+ok("1.87: na de termijn stil voor de klant (geen mail, pv in het portaal), BROS wel met uitleg", !mails.some(m => m.to === "klant@test.local") && gmails.some(m => m.to === "noa@test.local" && /Definitief opgeleverd/.test(m.subject) && /stilzwijgend/.test(m.text)), mails.map(m => m.to).concat(gmails.map(m => m.text.slice(-160))));
 // nog eens: geen tweede pv
 bestanden = []; cache["q:1:pv:" + P] = undefined; delete cache["q:1:pv:" + P]; T.naserviceOpleveringen();
 ok("geen tweede pv als het er al is", bestanden.length === 0);
-// oude oplevering (nu pas aangevinkt): pv wel, klantmail niet
-PROJ = Object.assign(PROJ, { voorlopig_opgeleverd_op: "2023-03-01", definitief_opgeleverd_op: null, definitief_pv_drive_id: null, definitief_automatisch: false }); mails = []; gmails = []; bestanden = []; Object.keys(cache).forEach(k => delete cache[k]);
+// vervroegd door BROS (de termijn loopt nog): de klant krijgt het pv wel per mail
+PROJ = Object.assign(PROJ, { voorlopig_opgeleverd_op: T.nsPlusMaanden(vandaag, -3), definitief_opgeleverd_op: vandaag, definitief_pv_drive_id: null, definitief_automatisch: false }); mails = []; gmails = []; bestanden = []; Object.keys(cache).forEach(k => delete cache[k]);
 T.naserviceOpleveringen();
-ok("oude oplevering: pv gemaakt, klant niet gemaild, BROS wel (met uitleg)", bestanden.length === 1 && PROJ.definitief_opgeleverd_op === "2024-03-01" && !mails.length && gmails.some(m => /niet gemaild/.test(m.text)), [PROJ.definitief_opgeleverd_op, mails.length, gmails.map(m => m.text.slice(-80))]);
+ok("1.87: vervroegde definitieve oplevering door BROS → klant gemaild met het pv als bijlage", mails.some(m => m.to === "klant@test.local" && /Definitieve oplevering/.test(m.subject) && m.opt.attachments && m.opt.attachments.length === 1), mails.map(m => m.to));
+// oude oplevering (nu pas aangevinkt), alle punten afgesloten: automatisch, pv wel, klantmail niet
+PUNTEN.forEach(n => n.status = "afgesloten");
+PROJ = Object.assign(PROJ, { voorlopig_opgeleverd_op: "2023-03-01", definitief_opgeleverd_op: null, definitief_pv_drive_id: null, definitief_automatisch: false, definitief_wacht_op: null }); mails = []; gmails = []; bestanden = []; Object.keys(cache).forEach(k => delete cache[k]);
+T.naserviceOpleveringen();
+ok("oude oplevering zonder open punten: automatisch, pv gemaakt, klant niet gemaild, BROS wel (met uitleg)", bestanden.length === 1 && PROJ.definitief_opgeleverd_op === "2024-03-01" && PROJ.definitief_automatisch === true && !mails.length && gmails.some(m => /niet gemaild/.test(m.text)), [PROJ.definitief_opgeleverd_op, mails.length, gmails.map(m => m.text.slice(-80))]);
 // termijn nog niet verstreken: niets
 PROJ = Object.assign(PROJ, { voorlopig_opgeleverd_op: vandaag, definitief_opgeleverd_op: null, definitief_pv_drive_id: null }); bestanden = []; Object.keys(cache).forEach(k => delete cache[k]); patches = [];
 T.naserviceOpleveringen();

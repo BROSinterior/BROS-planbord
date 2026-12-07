@@ -349,6 +349,10 @@ Per project het tabblad **Renders** (naast Plannen), enkel voor het team.
 Per project (ook *BROS — Interne werking*) een tabblad **Vergaderingen**: vergadering aanmaken → opname opladen (telefoon of computer) → de **verwerkingscomputer** (Mac mini) maakt lokaal een transcript en (optioneel, cloud-API) een conceptverslag → **menselijke controle** → bevestigde taken. Alles wat de AI maakt, is een concept tot iemand het controleert. Er wordt nooit iets automatisch gewijzigd in offertes, bestellingen, meetstaten of facturatie.
 
 - **Installeren:** `sql/051_vergaderingen.sql` (controle `6 | 6 | 1 | 1`), het nieuwe `drive/Code.gs` (actie `opname`, nieuwe versie online zetten), en de verwerkingscomputer volgens **`verwerker/LEESMIJ.md`** (login met rol *verwerker* koppelen via Instellingen › Vergaderingen & opnames).
+- **Traject na de oplevering (v1.87, script 076):**
+  - Status `voorlopig` (Voorlopig opgeleverd): de triggers `projecten_opl_status` en `opl_restpunten_herreken` houden status en `restpunten_af_op` bij. De fasen *Oplevering* en *Waarborgtermijn* volgen via `project_fase_bereken`.
+  - In het Planbord: `opTrajectHtml` en `opAfspraakInplannen` (oplevering.js), `finAfsluitingHtml` (facturatie.js), en de beslismelding en tevredenheid in naservice.js. In het klantenportaal: `tvWelkom`.
+  - Het Drive-script: `opleveringTraject` (aannemers melden, `finAfsluiting`, `opleverpuntenHerinneren`, `tevredenheidMelden`) en `opleveringWacht`. Een definitieve oplevering na de termijn mailt de klant niet.
 - **Deelbetalingen (v1.86, script 075):** de betalingen van een factuur staan in `vordering_betalingen` (incl. btw, bron `manueel` of `yuki`, `automatisch` = de rest bij *op betaald zetten*).
   - De triggers `vb_voor`, `vb_na` (→ `vb_herreken`) en `vordering_betalingen_volg` houden `status`, `open_bedrag` en `betaald_op` van de vordering bij.
   - In het Planbord: `vordBetaling`, `vbForm` en `vbVers` in `facturatie.js`. In het klantenportaal: `vordOpen` en `vordBet`.

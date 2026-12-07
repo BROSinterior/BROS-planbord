@@ -3,8 +3,11 @@
    Statische webapp op Supabase (login, live-synchronisatie, rechten)
    ===================================================================== */
 if (window.top !== window.self) { try { window.top.location.replace(window.location.href); } catch (e) { document.documentElement.innerHTML = ""; } }   // niet in een vreemd frame (clickjacking)
-const APP_VERSION = "1.86.0";
-const PROJ_STATUS = { offerte: "In offerte", lopend: "Lopend", on_hold: "On hold", afgerond: "Afgerond", verloren: "Verloren" };
+const APP_VERSION = "1.87.0";
+const PROJ_STATUS = { offerte: "In offerte", lopend: "Lopend", on_hold: "On hold", voorlopig: "Voorlopig opgeleverd", afgerond: "Opgeleverd", verloren: "Verloren" };   // 1.87 (script 076): voorlopig opgeleverd; 'afgerond' = (definitief) opgeleverd
+/** 1.87: bij 'voorlopig' het label van het traject: restpunten of waarborgtermijn (tot wanneer) */
+const projTraject = (p) => { if (!p || p.status !== "voorlopig" || !p.voorlopig_opgeleverd_op) return ""; if (!p.restpunten_af_op) return "restpunten";
+  const e = typeof NSW === "object" && NSW.plusMaanden ? NSW.plusMaanden(p.voorlopig_opgeleverd_op, Number(p.oplevering_termijn_maanden) || 12) : ""; return "waarborgtermijn" + (e ? " tot " + fmtLong(e) : ""); };
 const KLANTTYPE = { particulier: "Particulier", zakelijk: "Zakelijk" };
 const KLANTCODE = { particulier: "PAR", zakelijk: "ZAK" };
 const PROJECTTYPES = ["Renovatie", "Nieuwbouw", "Interieur", "Maatwerk", "Advies", "Andere"];
@@ -140,8 +143,8 @@ function telFmt(s) {
 let toastT; function toast(msg, ms = 2800) { const t = $("#toast"); t.textContent = msg; t.classList.add("show"); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove("show"), Math.max(2800, ms)); }
 
 /* ---------- data laden en live houden ---------- */
-const TABLES = { profiles: "profiles", tarieven: "tarieven", fasen: "fasen", standaardtaken: "standaardtaken", projecten: "projecten", taken: "taken", uren: "uren", documenten: "documenten", instellingen: "instellingen", loten: "loten", posten: "posten", meetstaat_posten: "meetstaat_posten", vorderingen: "vorderingen", yuki_facturen: "yuki_facturen", vordering_regels: "vordering_regels", contacten: "contacten", project_contacten: "project_contacten", goedkeuringen: "goedkeuringen", notities: "notities", werfbezoeken: "werfbezoeken", vaststellingen: "vaststellingen", klant_timing: "klant_timing", werfplannen: "werfplannen", werfverslagen: "werfverslagen", taak_voorstellen: "taak_voorstellen", assistent_berichten: "assistent_berichten", prijsaanvragen: "prijsaanvragen", prijsaanvraag_regels: "prijsaanvraag_regels", tekenplannen: "tekenplannen", aannemer_meetstaten: "aannemer_meetstaten", aannemer_meetstaat_posten: "aannemer_meetstaat_posten", keuzes: "keuzes", keuze_opties: "keuze_opties", meerwerk_aanvragen: "meerwerk_aanvragen", werf_fotos: "werf_fotos", werf_updates: "werf_updates", woningdossier: "woningdossier", prijsvragen: "prijsvragen", prijsvraag_gunningen: "prijsvraag_gunningen", goedkeuring_tekenaars: "goedkeuring_tekenaars", aannemer_facturen: "aannemer_facturen", betaalherinneringen: "betaalherinneringen", fin_plan: "fin_plan", fin_vaste_kosten: "fin_vaste_kosten", fin_instellingen: "fin_instellingen", vergaderingen: "vergaderingen", vergadering_punten: "vergadering_punten", verwerkingen: "verwerkingen", verwerker_status: "verwerker_status", ms_raming: "ms_raming", document_aannemers: "document_aannemers", plan_omzettingen: "plan_omzettingen", render_beelden: "render_beelden", render_opdrachten: "render_opdrachten", render_afspraken: "render_afspraken", render_presentaties: "render_presentaties", render_ruimtes: "render_ruimtes", render_standpunten: "render_standpunten", taak_punten: "taak_punten", ontwerp_rondes: "ontwerp_rondes", ontwerp_documenten: "ontwerp_documenten", ontwerp_feedback: "ontwerp_feedback", mijn_markeringen: "mijn_markeringen", goedkeuring_aannemers: "goedkeuring_aannemers", naservice_punten: "naservice_punten", naservice_gebeurtenissen: "naservice_gebeurtenissen", project_arbeiders: "project_arbeiders", werk_uren: "werk_uren", kastickets: "kastickets", opleveringen: "opleveringen", oplevering_documenten: "oplevering_documenten", vordering_betalingen: "vordering_betalingen" };   // 1.86: deelbetalingen (script 075)   // 1.85: oplevering (script 074)   // 1.80: arbeiders (script 071)   // 1.77: naservice (script 069)   // 1.59: renders (script 055) · 1.63: to-do's en ontwerptraject (script 059)
-const OPTIONAL_TABLES = ["yuki_facturen", "tarieven", "documenten", "instellingen", "loten", "posten", "meetstaat_posten", "vorderingen", "vordering_regels", "contacten", "project_contacten", "goedkeuringen", "notities", "werfbezoeken", "vaststellingen", "klant_timing", "werfplannen", "werfverslagen", "taak_voorstellen", "assistent_berichten", "prijsaanvragen", "prijsaanvraag_regels", "tekenplannen", "aannemer_meetstaten", "aannemer_meetstaat_posten", "keuzes", "keuze_opties", "meerwerk_aanvragen", "werf_fotos", "werf_updates", "woningdossier", "prijsvragen", "prijsvraag_gunningen", "goedkeuring_tekenaars", "aannemer_facturen", "betaalherinneringen", "fin_plan", "fin_vaste_kosten", "fin_instellingen", "vergaderingen", "vergadering_punten", "verwerkingen", "verwerker_status", "ms_raming", "document_aannemers", "plan_omzettingen", "render_beelden", "render_opdrachten", "render_afspraken", "render_presentaties", "render_ruimtes", "render_standpunten", "taak_punten", "ontwerp_rondes", "ontwerp_documenten", "ontwerp_feedback", "mijn_markeringen", "goedkeuring_aannemers", "naservice_punten", "naservice_gebeurtenissen", "project_arbeiders", "werk_uren", "kastickets", "opleveringen", "oplevering_documenten", "vordering_betalingen"]; // ontbreken zolang het bijbehorende sql-script niet is uitgevoerd
+const TABLES = { profiles: "profiles", tarieven: "tarieven", fasen: "fasen", standaardtaken: "standaardtaken", projecten: "projecten", taken: "taken", uren: "uren", documenten: "documenten", instellingen: "instellingen", loten: "loten", posten: "posten", meetstaat_posten: "meetstaat_posten", vorderingen: "vorderingen", yuki_facturen: "yuki_facturen", vordering_regels: "vordering_regels", contacten: "contacten", project_contacten: "project_contacten", goedkeuringen: "goedkeuringen", notities: "notities", werfbezoeken: "werfbezoeken", vaststellingen: "vaststellingen", klant_timing: "klant_timing", werfplannen: "werfplannen", werfverslagen: "werfverslagen", taak_voorstellen: "taak_voorstellen", assistent_berichten: "assistent_berichten", prijsaanvragen: "prijsaanvragen", prijsaanvraag_regels: "prijsaanvraag_regels", tekenplannen: "tekenplannen", aannemer_meetstaten: "aannemer_meetstaten", aannemer_meetstaat_posten: "aannemer_meetstaat_posten", keuzes: "keuzes", keuze_opties: "keuze_opties", meerwerk_aanvragen: "meerwerk_aanvragen", werf_fotos: "werf_fotos", werf_updates: "werf_updates", woningdossier: "woningdossier", prijsvragen: "prijsvragen", prijsvraag_gunningen: "prijsvraag_gunningen", goedkeuring_tekenaars: "goedkeuring_tekenaars", aannemer_facturen: "aannemer_facturen", betaalherinneringen: "betaalherinneringen", fin_plan: "fin_plan", fin_vaste_kosten: "fin_vaste_kosten", fin_instellingen: "fin_instellingen", vergaderingen: "vergaderingen", vergadering_punten: "vergadering_punten", verwerkingen: "verwerkingen", verwerker_status: "verwerker_status", ms_raming: "ms_raming", document_aannemers: "document_aannemers", plan_omzettingen: "plan_omzettingen", render_beelden: "render_beelden", render_opdrachten: "render_opdrachten", render_afspraken: "render_afspraken", render_presentaties: "render_presentaties", render_ruimtes: "render_ruimtes", render_standpunten: "render_standpunten", taak_punten: "taak_punten", ontwerp_rondes: "ontwerp_rondes", ontwerp_documenten: "ontwerp_documenten", ontwerp_feedback: "ontwerp_feedback", mijn_markeringen: "mijn_markeringen", goedkeuring_aannemers: "goedkeuring_aannemers", naservice_punten: "naservice_punten", naservice_gebeurtenissen: "naservice_gebeurtenissen", project_arbeiders: "project_arbeiders", werk_uren: "werk_uren", kastickets: "kastickets", opleveringen: "opleveringen", oplevering_documenten: "oplevering_documenten", vordering_betalingen: "vordering_betalingen", klant_tevredenheid: "klant_tevredenheid" };   // 1.87: tevredenheid (script 076)   // 1.86: deelbetalingen (script 075)   // 1.85: oplevering (script 074)   // 1.80: arbeiders (script 071)   // 1.77: naservice (script 069)   // 1.59: renders (script 055) · 1.63: to-do's en ontwerptraject (script 059)
+const OPTIONAL_TABLES = ["yuki_facturen", "tarieven", "documenten", "instellingen", "loten", "posten", "meetstaat_posten", "vorderingen", "vordering_regels", "contacten", "project_contacten", "goedkeuringen", "notities", "werfbezoeken", "vaststellingen", "klant_timing", "werfplannen", "werfverslagen", "taak_voorstellen", "assistent_berichten", "prijsaanvragen", "prijsaanvraag_regels", "tekenplannen", "aannemer_meetstaten", "aannemer_meetstaat_posten", "keuzes", "keuze_opties", "meerwerk_aanvragen", "werf_fotos", "werf_updates", "woningdossier", "prijsvragen", "prijsvraag_gunningen", "goedkeuring_tekenaars", "aannemer_facturen", "betaalherinneringen", "fin_plan", "fin_vaste_kosten", "fin_instellingen", "vergaderingen", "vergadering_punten", "verwerkingen", "verwerker_status", "ms_raming", "document_aannemers", "plan_omzettingen", "render_beelden", "render_opdrachten", "render_afspraken", "render_presentaties", "render_ruimtes", "render_standpunten", "taak_punten", "ontwerp_rondes", "ontwerp_documenten", "ontwerp_feedback", "mijn_markeringen", "goedkeuring_aannemers", "naservice_punten", "naservice_gebeurtenissen", "project_arbeiders", "werk_uren", "kastickets", "opleveringen", "oplevering_documenten", "vordering_betalingen", "klant_tevredenheid"]; // ontbreken zolang het bijbehorende sql-script niet is uitgevoerd
 const rowKey = (t, r) => t === "mijn_markeringen" ? r.user_id + "|" + r.soort + "|" + r.sleutel : t === "fasen" || t === "loten" ? r.nr : t === "klant_timing" ? r.project_id + "|" + r.fase_nr : t === "tarieven" ? r.user_id : t === "instellingen" ? r.key : t === "prijsvraag_gunningen" ? r.prijsvraag_id + "|" + r.post_id : t === "vordering_regels" ? (r.id || r.vordering_id + "|" + r.lot + "|" + (r.post_id || "")) : t === "verwerker_status" ? r.naam : t === "document_aannemers" ? r.document_id + "|" + r.contact_id : t === "project_arbeiders" ? r.project_id + "|" + r.user_id : r.id;
 function ingest(table, rows) {
   if (table === "standaardtaken") { S.standaardtaken = rows.sort((a, b) => a.fase_nr - b.fase_nr || a.volgorde - b.volgorde); return; }
@@ -927,7 +930,7 @@ function hartslagMelding() {
   return `<div class="notice" style="margin-bottom:16px;border-color:var(--warn)"><b>Het Drive-script draait niet meer</b> — laatste teken van leven ${fmtLong(lokDag(h.drive))} om ${lokUur(h.drive)}. Daardoor gebeuren mails, de back-up en het wakker houden van de database niet. Open het script (script.google.com, als brosburo@gmail.com) en voer <code>onderhoudInstall</code> uit; vraagt Google om toestemming, geef die dan opnieuw.</div>`;
 }
 function vOverzicht() {
-  const ps = projects(), lopend = ps.filter(p => p.status === "lopend");
+  const ps = projects(), lopend = ps.filter(p => p.status === "lopend" || p.status === "voorlopig");   // 1.87: voorlopig opgeleverd telt nog als lopend werk
   const ts = Object.values(S.taken), open = ts.filter(t => t.status !== "done"), late = open.filter(isLate);
   const wk0 = mondayOf(todayIso), wk1 = addDays(wk0, 6);
   const weekHours = hoursOf(h => h.datum >= wk0 && h.datum <= wk1), mijnWeek = hoursOf(h => h.user_id === S.me.id && h.datum >= wk0 && h.datum <= wk1);
@@ -970,10 +973,12 @@ function taskRow(t, withProject) {
 
 /* ---------- Projecten ---------- */
 /* 1.75: tabblad Projecten toont standaard enkel "In offerte" en "Lopend"; de andere statussen vink je aan (onthouden per browser) */
-const PROJ_ZICHT_STD = ["offerte", "lopend"];
+const PROJ_ZICHT_STD = ["offerte", "lopend", "voorlopig"];
 function projZicht() {
   if (S.projZicht) return S.projZicht;
   let v = null; try { v = JSON.parse(localStorage.getItem("bros.proj.zicht") || "null"); } catch (e) { }
+  // 1.87: nieuwe status 'voorlopig' — wie Lopend aangevinkt had, ziet ook de voorlopig opgeleverde projecten (één keer toegevoegd)
+  try { if (Array.isArray(v) && v.includes("lopend") && !v.includes("voorlopig") && !localStorage.getItem("bros.proj.zicht.vl")) { v.push("voorlopig"); localStorage.setItem("bros.proj.zicht", JSON.stringify(v)); localStorage.setItem("bros.proj.zicht.vl", "1"); } } catch (e) { }
   S.projZicht = Array.isArray(v) ? v.filter(k => PROJ_STATUS[k]) : PROJ_ZICHT_STD.slice(); return S.projZicht;
 }
 document.addEventListener("click", (e) => {
@@ -1291,7 +1296,7 @@ function vRapporten() {
   const jaren = [...new Set([todayIso.slice(0, 4), ...Object.values(S.uren).map(h => h.datum.slice(0, 4)), ...Object.values(S.projecten).map(p => (p.created_at || "").slice(0, 4)).filter(Boolean)])].sort().reverse();
   const ps = projects(); const beheer = isBeheer();
   const inJaar = (d) => d && d.slice(0, 4) === jaar;
-  const won = ps.filter(p => ["lopend", "afgerond"].includes(p.status)), lost = ps.filter(p => p.status === "verloren"), off = ps.filter(p => p.status === "offerte"), lopend = ps.filter(p => p.status === "lopend");
+  const won = ps.filter(p => ["lopend", "voorlopig", "afgerond"].includes(p.status)), lost = ps.filter(p => p.status === "verloren"), off = ps.filter(p => p.status === "offerte"), lopend = ps.filter(p => p.status === "lopend" || p.status === "voorlopig");
   const conv = won.length + lost.length ? Math.round(won.length / (won.length + lost.length) * 100) : null;
   const urenJaar = hoursOf(h => inJaar(h.datum));
   const sum = (arr, f) => arr.reduce((a, x) => a + (Number(f(x)) || 0), 0);
@@ -1302,7 +1307,7 @@ function vRapporten() {
   const maxFase = Math.max(1, ...perFase.map(x => Math.max(x.g, x.d)));
   // bron
   const bronnen = [...new Set(ps.map(p => p.bron || "(onbekend)"))].sort();
-  const perBron = bronnen.map(b => { const g = ps.filter(p => (p.bron || "(onbekend)") === b); return { b, n: g.length, won: g.filter(p => ["lopend", "afgerond"].includes(p.status)).length, lost: g.filter(p => p.status === "verloren").length, off: g.filter(p => p.status === "offerte").length, forfait: sum(g.filter(p => p.status !== "verloren"), p => p.forfait) }; });
+  const perBron = bronnen.map(b => { const g = ps.filter(p => (p.bron || "(onbekend)") === b); return { b, n: g.length, won: g.filter(p => ["lopend", "voorlopig", "afgerond"].includes(p.status)).length, lost: g.filter(p => p.status === "verloren").length, off: g.filter(p => p.status === "offerte").length, forfait: sum(g.filter(p => p.status !== "verloren"), p => p.forfait) }; });
   // per medewerker per maand
   const us = users(); const maanden = Array.from({ length: 12 }, (_, i) => i);
   const cell = (u, m) => hoursOf(h => h.user_id === u.id && inJaar(h.datum) && Number(h.datum.slice(5, 7)) === m + 1);
@@ -1349,7 +1354,7 @@ function exportProjects() {
 
 /* ---------- Instellingen (beheer): fasen en standaardtaken ---------- */
 /* 1.70: lopende projecten zonder Drive-map (zonder map komt er geen factuur-pdf bij de klant) — één klik koppelt een bestaande map met die naam of maakt ze aan */
-const zonderMap = () => projects().filter(p => (p.status === "lopend" || p.status === "offerte") && !p.intern && !p.drive_folder_id).sort((a, b) => (b.nummer || "").localeCompare(a.nummer || ""));
+const zonderMap = () => projects().filter(p => (p.status === "lopend" || p.status === "voorlopig" || p.status === "offerte") && !p.intern && !p.drive_folder_id).sort((a, b) => (b.nummer || "").localeCompare(a.nummer || ""));
 function zonderMapPaneel() {
   const l = zonderMap(); if (!l.length || !driveReady()) return "";
   return `<div class="panel" style="margin-bottom:16px;border-color:var(--warn)"><div class="panel-head"><div><h3>Projecten zonder Drive-map <span class="cnt" style="background:var(--warn);color:#fff">${l.length}</span></h3><div class="muted" style="font-size:12px;margin-top:2px">Zonder map kan een factuur-pdf niet bij de klant en zie je de documenten niet in het dossier. De knop koppelt een bestaande map in PROJECTEN met die naam, of maakt ze aan uit het sjabloon.</div></div></div>
@@ -1415,6 +1420,7 @@ function vPortaalBeheer() {
       <div class="field"><label for="po_bnaam">Bedrijfsnaam</label><input id="po_bnaam" autocomplete="off" value="${esc(c.bedrijf_naam || "")}" placeholder="bv. BROS BV"></div>
       <div class="field"><label for="po_bbtw">Ondernemings-/btw-nummer</label><input id="po_bbtw" autocomplete="off" value="${esc(c.bedrijf_btw || "")}" placeholder="BE 0123.456.789"></div>
       <div class="field span2"><label for="po_badres">Adres</label><input id="po_badres" autocomplete="off" value="${esc(c.bedrijf_adres || "")}" placeholder="bv. Kloosterstraat 165, 2000 Antwerpen"></div>
+      <div class="field span2" style="border-top:1px solid var(--line);padding-top:10px"><label for="po_review">Link voor een Google-review (optioneel)</label><input id="po_review" autocomplete="off" spellcheck="false" value="${esc(c.review_url || "")}" placeholder="https://g.page/r/…/review"><small class="muted">Na de tevredenheidsvraag (als alle opleverpunten afgewerkt zijn) krijgt een tevreden klant (4 of 5 sterren) een knop om een review te schrijven. Leeg = geen knop.</small></div>
       <div class="field span2"><div class="actions"><button class="btn primary" data-act="portaal-save">Bewaren</button><span class="muted" style="font-size:12px">Teamfoto's, functie en biografie voor "Wie is wie": Team → Bewerken.</span></div></div>
     </div>${metLogin.length ? `<div class="tw" style="margin-top:12px"><table class="t"><thead><tr><th>Wie</th><th>Portaal</th><th>E-mail</th><th>Projecten</th><th>Uitgenodigd</th><th>Laatste bezoek</th></tr></thead><tbody>${metLogin.map(k => { const aan = rolVan(k) === "aannemer"; return `<tr class="click" data-contact="${k.id}"><td>${esc(k.naam)}</td><td><span class="pill ${aan ? "st-on_hold" : "st-lopend"}">${aan ? "aannemer" : "klant"}</span></td><td class="muted" style="font-size:12px">${esc(k.email)}</td><td class="muted" style="font-size:12px">${projectsOfContact(k.id).filter(x => aan ? !KLANT_ROLLEN.includes(x.rol) : KLANT_ROLLEN.includes(x.rol)).map(x => esc(x.p.klant)).join(", ") || "—"}</td><td class="num">${k.portaal_sinds ? fmtLong(lokDag(k.portaal_sinds)) : "—"}</td><td class="num">${k.portaal_login ? fmtLong(lokDag(k.portaal_login)) : "nog niet"}</td></tr>`; }).join("")}</tbody></table></div>` : ""}</div></div>`;
 }
@@ -1429,6 +1435,7 @@ async function portaalSaveSettings() {
     Object.assign(value, { iban, bic, begunstigde: ben.slice(0, 70) });
   }
   if ($("#po_bnaam")) Object.assign(value, { bedrijf_naam: $("#po_bnaam").value.trim().slice(0, 120), bedrijf_btw: $("#po_bbtw").value.trim().slice(0, 40), bedrijf_adres: $("#po_badres").value.trim().slice(0, 200) });   // 1.66: bankdossier
+  if ($("#po_review")) { const u = $("#po_review").value.trim(); if (u && !/^https:\/\/[^\s"'<>]+$/i.test(u)) { toast("De reviewlink moet met https:// beginnen.", 6000); return; } value.review_url = u.slice(0, 300); }   // 1.87: tevredenheid
   const { data, error } = await sb.from("instellingen").upsert({ key: "portaal", value, updated_at: new Date().toISOString() }).select().single();
   if (error) { toast("Bewaren mislukt: " + error.message); return; } S.instellingen.portaal = data; render(); toast("Portaalteksten bewaard");
 }
@@ -1524,7 +1531,7 @@ function standaardWie(st, lead) {
 function stTaakRij(st, pid, lead) {
   const r = { project_id: pid, titel: st.titel, fase_nr: st.fase_nr, assignee: standaardWie(st, lead), volgorde: st.fase_nr * 100 + st.volgorde, status: "todo", uren_gepland: 0 };
   if (swReady()) r.standaard_taak = st.id;
-  return r;
+  return r;   // 1.87: een standaardtaak met 'afspraak' (Oplevering ter plaatse) wordt pas een afspraak als je ze inplant (datum + uur): zie oplevering.js
 }
 async function swZetFase(nr, v) {
   const { data, error } = await sb.from("fasen").update({ standaard_wie: v || null }).eq("nr", nr).select().single();
@@ -1694,7 +1701,8 @@ const faseOpts = (sel, allowEmpty) => { const l = fasenList().map(f => [f.nr, `$
 /* 1.53: de status van een project wijzigen met een klik op de statusknop (projectenlijst, projectkop, financiële planning) — beheer,
    zoals het projectformulier. Verloren vraagt de reden; een andere status maakt die reden leeg (zoals het formulier). */
 function projStatusKnop(p) {
-  const lbl = esc(PROJ_STATUS[p.status] || p.status || "—");
+  const tr = projTraject(p);
+  const lbl = esc(PROJ_STATUS[p.status] || p.status || "—") + (tr ? ` <small class="pst-traject">· ${esc(tr)}</small>` : "");
   if (!isBeheer()) return `<span class="pill st-${esc(p.status)}">${lbl}</span>`;
   return `<button type="button" class="pill st-${esc(p.status)} pst-knop" data-act="pst-menu" data-pid="${p.id}" aria-haspopup="menu" aria-expanded="false" title="Status wijzigen">${lbl}<span class="pst-pijl" aria-hidden="true">▾</span></button>`;
 }
@@ -2005,7 +2013,7 @@ function zkIndex() {
   Object.values(S.projecten).forEach(p => {
     const sub = [p.nummer, p.gemeente, PROJ_STATUS[p.status] || p.status].filter(Boolean).join(" · ");
     const extra = [p.klant, p.naam, p.nummer, p.adres, p.postcode, p.gemeente, p.email1, p.email2, zkTel(p.gsm1, p.gsm2)].join(" ");
-    add({ k: "p:" + p.id, type: "project", ic: "📁", titel: projName(p), sub, extra, pid: p.id, go: () => zkOpenProject(p.id, "taken"), w: p.status === "lopend" ? 5 : p.status === "offerte" ? 4 : 2 });
+    add({ k: "p:" + p.id, type: "project", ic: "📁", titel: projName(p), sub, extra, pid: p.id, go: () => zkOpenProject(p.id, "taken"), w: p.status === "lopend" || p.status === "voorlopig" ? 5 : p.status === "offerte" ? 4 : 2 });
     ZK_PTABS.forEach(([tab, lbl]) => it.push({ k: "pt:" + p.id + ":" + tab, type: "tabblad", ic: "↳", titel: `${projName(p)} › ${lbl.split(" ")[0]}`, sub, tabWoorden: zkNorm(lbl), hay: zkNorm(extra + " " + lbl), tn: zkNorm(projName(p)), alleenMetTab: true, go: () => zkOpenProject(p.id, tab), w: 3 }));
   });
   // taken

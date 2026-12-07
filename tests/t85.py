@@ -27,7 +27,7 @@ for pid in (P, P2, P3, P4):
     pg("insert into project_contacten (project_id, contact_id, rol) values (%s,%s,'aannemer'),(%s,%s,'aannemer')", (pid, CA, pid, CB), f=None)
 ok("script 074: schemaversie 74", pg("select (value->>'versie_schema')::int from instellingen where key='app'")[0] >= 74)
 r = psql_file(REPO + "/sql/074_oplevering.sql")
-ok("script 074 mag opnieuw uitgevoerd worden", r.returncode == 0 and "3|5|4|74" in r.stdout, (r.stdout[-300:], r.stderr[-600:]))
+ok("script 074 mag opnieuw uitgevoerd worden", r.returncode == 0 and re.search(r"3\|5\|4\|7[4-9]", r.stdout), (r.stdout[-300:], r.stderr[-600:]))
 try:
     from PIL import Image, ImageDraw
     im = Image.new("RGB", (300, 100), "white"); ImageDraw.Draw(im).line([(10, 80), (90, 20), (180, 70), (290, 15)], fill="black", width=4)

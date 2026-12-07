@@ -153,12 +153,49 @@ function vOplevering(p) {
   const kaart = (x) => { const st = OP_STATUS[x.status] || [x.status, "kl"]; const ps = opPunten(x.id); const n = ps.filter(opIsOpen).length;
     return `<tr class="click ${o && x.id === o.id ? "sel" : ""}" data-act="op-kies" data-id="${x.id}"><td class="num"><b>${opNaam(x)}</b></td><td class="num">${fmtLong(x.datum)}</td><td>${x.omvang === "deel" ? "Deeloplevering" + (x.omvang_tekst ? `<small class="muted" style="display:block">${esc(noteExcerpt(x.omvang_tekst, 60))}</small>` : "") : "Volledig project"}</td>
       <td>${x.besluit ? esc(OP_BESLUIT[x.besluit]) : `<span class="muted">nog geen besluit</span>`}${opGeweigerd(x) ? ` <span class="pill late">klant tekende niet</span>` : ""}</td><td><span class="pill ${st[1]}">${esc(st[0])}</span></td><td class="r num">${ps.length ? `${n ? `<span class="pill busy">${n} open</span> ` : ""}${ps.length} punt${ps.length === 1 ? "" : "en"}` : "—"}</td></tr>`; };
-  return `<div class="panel" style="margin-bottom:16px"><div class="panel-head"><div><h3>Oplevering</h3><div class="muted" style="font-size:12px;margin-top:2px">Rondgang met de klant, besluit, handtekeningen en een vast proces-verbaal (pdf met vingerafdruk). Daarna volg je elk punt op tot de bevestiging. ${p.voorlopig_opgeleverd_op ? `Voorlopig opgeleverd op <b>${fmtLong(p.voorlopig_opgeleverd_op)}</b>.` : ""}</div></div>
+  return opTrajectHtml(p) + `<div class="panel" style="margin-bottom:16px"><div class="panel-head"><div><h3>Oplevering</h3><div class="muted" style="font-size:12px;margin-top:2px">Rondgang met de klant, besluit, handtekeningen en een vast proces-verbaal (pdf met vingerafdruk). Daarna volg je elk punt op tot de bevestiging. ${p.voorlopig_opgeleverd_op ? `Voorlopig opgeleverd op <b>${fmtLong(p.voorlopig_opgeleverd_op)}</b>.` : ""}</div></div>
       <div class="actions">${isBeheer() ? `<button class="btn sm ghost" data-act="op-teksten" title="De vaste teksten in het proces-verbaal">Teksten</button>` : ""}<button class="btn sm primary" data-act="op-nieuw" data-pid="${p.id}">+ Nieuwe oplevering</button></div></div>
     ${os.length ? `<div class="tw"><table class="t"><thead><tr><th></th><th>Datum</th><th>Omvang</th><th>Besluit</th><th>Status</th><th class="r">Punten</th></tr></thead><tbody>${os.map(kaart).join("")}</tbody></table></div>`
       : `<div class="empty"><b>Nog geen oplevering</b>Start een oplevering op de dag van de rondgang met de klant. Werkt ook op de iPad zonder bereik: de punten worden verstuurd zodra er verbinding is.</div>`}</div>
     ${kpi}${o ? (o.status === "concept" ? opConceptHtml(p, opO(o.id)) : opOpvolgingHtml(p, o)) : ""}`;
 }
+/* ---------- 1.87 (script 076): het traject — afspraak inplannen, voorlopig, restpunten, waarborgtermijn, definitief ---------- */
+const opFaseNr = (naam) => (fasenList().find(f => String(f.naam || "").trim().toLowerCase() === naam) || {}).nr || null;
+function opAfspraakTaak(pid) {
+  const st = new Set((S.standaardtaken || []).filter(x => x.afspraak).map(x => x.id));
+  const ts = Object.values(S.taken).filter(t => t.project_id === pid && (st.has(t.standaard_taak) || /oplevering ter plaatse/i.test(t.titel || "")));
+  return ts.sort((a, b) => (b.afspraak ? 1 : 0) - (a.afspraak ? 1 : 0) || String(b.start || "").localeCompare(String(a.start || "")))[0] || null;
+}
+function opAfspraakInplannen(pid) {
+  const p = S.projecten[pid]; if (!p) return;
+  const t = opAfspraakTaak(pid); const klanten = contactsOf(pid).filter(x => x.c && x.c.actief !== false && (x.rol === "bouwheer" || x.rol === "contactpersoon")).map(x => x.c.id);
+  const basis = { project_id: pid, fase_nr: opFaseNr("oplevering") || p.fase_nr, titel: "Oplevering ter plaatse", assignee: p.lead, status: "todo" };
+  taskForm(Object.assign({}, basis, t || {}, { afspraak: (t && t.afspraak) || "werf", afspraak_contacten: t && t.afspraak_contacten && t.afspraak_contacten.length ? t.afspraak_contacten : klanten, afspraak_onderwerp: (t && t.afspraak_onderwerp) || "Oplevering ter plaatse" }), pid);
+}
+function opTrajectHtml(p) {
+  if (p.status === "verloren") return "";
+  const stap = (nr, titel, sub, st) => `<div class="op-tr-stap ${st}"><span class="op-tr-nr">${st === "klaar" ? "✓" : nr}</span><div><b>${esc(titel)}</b>${sub ? `<small class="muted" style="display:block">${sub}</small>` : ""}</div></div>`;
+  if (!p.voorlopig_opgeleverd_op) {
+    const t = opAfspraakTaak(p.id); const gepland = t && t.afspraak && t.start;
+    const wie = gepland ? (t.afspraak_contacten || []).map(id => S.contacten[id] && S.contacten[id].naam).filter(Boolean) : [];
+    if (!gepland && !(p.status === "lopend" || p.status === "on_hold")) return "";
+    return `<div class="panel op-traject" style="margin-bottom:16px;padding:12px 16px;display:flex;gap:14px;align-items:center;flex-wrap:wrap"><div style="flex:1;min-width:240px">${gepland
+        ? `<b>Oplevering ter plaatse: ${esc(fmtLong(t.start))}${t.afspraak_van ? " om " + esc(String(t.afspraak_van).slice(0, 5)) : ""}</b><small class="muted" style="display:block">${wie.length ? "Met " + esc(wie.join(", ")) + " · " : ""}in de agenda en in de portalen van de deelnemers${t.start === todayIso ? " · <b>vandaag</b>: start de rondgang met <i>+ Nieuwe oplevering</i>" : ""}</small>`
+        : `<b>Oplevering ter plaatse</b><small class="muted" style="display:block">Plan de rondgang met de klant als afspraak (op de werf): de klant en de aannemers die je aanvinkt, krijgen ze in hun agenda en hun portaal.</small>`}</div>
+      <button class="btn sm ${gepland ? "" : "primary"}" type="button" data-opafs="${p.id}">${gepland ? "Afspraak wijzigen" : "Oplevering inplannen"}</button></div>`;
+  }
+  const e = typeof NSW === "object" ? NSW.plusMaanden(p.voorlopig_opgeleverd_op, Number(p.oplevering_termijn_maanden) || 12) : "";
+  const dagen = e ? Math.round((new Date(e + "T12:00:00Z") - new Date(todayIso + "T12:00:00Z")) / 864e5) : null;
+  const open = opOf(p.id).filter(x => (x.status === "getekend" || x.status === "bevestigd") && x.besluit === "met").flatMap(x => opPunten(x.id)).filter(opIsOpen).length;
+  const def = !!p.definitief_opgeleverd_op;
+  return `<div class="panel op-traject" style="margin-bottom:16px;padding:12px 16px"><div class="op-tr">
+      ${stap(1, "Voorlopig opgeleverd", esc(fmtLong(p.voorlopig_opgeleverd_op)), "klaar")}
+      ${stap(2, "Restpunten", p.restpunten_af_op ? "alles afgewerkt op " + esc(fmtLong(p.restpunten_af_op)) : open + " open", p.restpunten_af_op || def ? "klaar" : "nu")}
+      ${stap(3, "Waarborgtermijn", def ? "afgelopen" : e ? "tot " + esc(fmtLong(e)) + (dagen != null && dagen >= 0 ? " · nog " + dagen + " dagen" : " · verstreken") : "", def ? "klaar" : p.restpunten_af_op ? "nu" : "")}
+      ${stap(4, "Definitief opgeleverd", def ? esc(fmtLong(p.definitief_opgeleverd_op)) : p.definitief_wacht_op ? `<span style="color:var(--warn)">termijn verstreken met open punten — beslis in Naservice</span>` : "stilzwijgend na de termijn", def ? "klaar" : "")}
+    </div>${p.fin_check_op && !def ? `<small class="muted" style="display:block;margin-top:8px">Financiële afsluiting gemeld op ${esc(fmtLong(String(p.fin_check_op).slice(0, 10)))}${p.fin_check && Number(p.fin_check.open) > 0.01 ? ` · <b style="color:var(--warn)">nog ${eur2(p.fin_check.open)} open</b>` : " · alles betaald"} — zie Facturatie.</small>` : ""}</div>`;
+}
+document.addEventListener("click", (e) => { const el = e.target.closest("[data-opafs]"); if (!el) return; e.preventDefault(); opAfspraakInplannen(el.dataset.opafs); });
 const opVeldAttr = (o, k) => `data-opv="${k}" data-oid="${o.id}"`;
 function opPuntRij(v, o, metActies) {
   const fotos = v.fotos || []; const bewijs = v.opgelost_fotos || []; const pl = v.plan_id && S.werfplannen[v.plan_id];

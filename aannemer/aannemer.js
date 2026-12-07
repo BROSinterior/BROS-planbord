@@ -21,7 +21,7 @@ const duizendKeuze = (raw, n) => { const t = String(raw ?? "").trim().replace(/[
 const fmt = (s) => { if (!s) return "—"; const [y, m, d] = s.slice(0, 10).split("-"); return `${d}/${m}/${y}`; };
 const MAAND = ["januari", "februari", "maart", "april", "mei", "juni", "juli", "augustus", "september", "oktober", "november", "december"];
 const fmtLang = (s) => { if (!s) return "—"; const d = new Date(s.slice(0, 10) + "T00:00:00"); return `${d.getDate()} ${MAAND[d.getMonth()]} ${d.getFullYear()}`; };
-const PROJ_STATUS = { offerte: "In offerte", lopend: "In uitvoering", on_hold: "Even gepauzeerd", afgerond: "Opgeleverd", verloren: "Niet doorgegaan" };
+const PROJ_STATUS = { offerte: "In offerte", lopend: "In uitvoering", on_hold: "Even gepauzeerd", voorlopig: "Voorlopig opgeleverd", afgerond: "Opgeleverd", verloren: "Niet doorgegaan" };   // 1.87: voorlopig opgeleverd
 const VS_STATUS = { open: "Open", opgelost: "Opgelost — wacht op controle", gecontroleerd: "Gecontroleerd", vervallen: "Vervallen" };
 const PA_STATUS = { open: "Nog niet ingediend", ingediend: "Ingediend", gekozen: "Gegund", afgesloten: "Afgesloten", niet_weerhouden: "Niet weerhouden" };
 const VR_STATUS = { open: "In behandeling", bevestigd: "Opgenomen als taak", geweigerd: "Niet weerhouden", beantwoord: "Beantwoord" };

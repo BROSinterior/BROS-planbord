@@ -766,6 +766,8 @@ function opleveringMail(body) {
       .filter(v => !v.aanvulling || aanv.indexOf(v.aanvulling) >= 0);
     if (!ps.length) return { ok: true, naar: [] };
     const p = projVan(o.project_id); const proj = projAan(p);
+    let vo = null; try { vo = (pbAdmin("/rest/v1/projecten?id=eq." + o.project_id + "&select=voorlopig_opgeleverd_op,oplevering_termijn_maanden", "get") || [])[0]; } catch (e) { }   // 1.87
+    const voTxt = vo && vo.voorlopig_opgeleverd_op ? "Het project is op " + datum(vo.voorlopig_opgeleverd_op) + " voorlopig opgeleverd; de waarborgtermijn loopt tot " + datum(nsPlusMaanden(String(vo.voorlopig_opgeleverd_op), vo.oplevering_termijn_maanden || 12)) + "." : "";
     const cs = pbIn("/rest/v1/contacten?", "id", ps.map(v => v.contact_id), "&select=id,naam,contactpersoon,email,user_id");
     const naar = [];
     cs.forEach(c => {
@@ -773,9 +775,9 @@ function opleveringMail(body) {
       const mijn = ps.filter(v => v.contact_id === c.id); if (!mijn.length) return;
       const aanhef = "Beste " + (c.contactpersoon || c.naam || "");
       const rij = (v) => "<li style=\"margin-bottom:8px\"><b>#" + (v.aanvulling ? "A" + v.aanvulling + "." : "") + v.opl_nr + " " + H(v.titel || "") + "</b>" + (v.ruimte ? " <span style=\"color:#767D78\">· " + H(v.ruimte) + "</span>" : "") + (v.omschrijving && v.omschrijving !== v.titel ? "<br>" + H(v.omschrijving) : "") + (v.deadline ? "<br><span style=\"color:#B93A34\">Tegen " + datum(v.deadline) + "</span>" : "") + (v.teruggezet ? "<br><b>Teruggezet door BROS — zie de opmerking in het portaal.</b>" : "") + "</li>";
-      const html = wrap("<p>" + H(aanhef) + ",</p><p>Bij de oplevering van <b>" + H(proj) + "</b>" + (o.datum ? " op " + datum(o.datum) : "") + " werden " + (mijn.length === 1 ? "dit punt" : "deze " + mijn.length + " punten") + " aan jou toegewezen:</p><ul>" + mijn.map(rij).join("") + "</ul>"
+      const html = wrap("<p>" + H(aanhef) + ",</p><p>Bij de oplevering van <b>" + H(proj) + "</b>" + (o.datum ? " op " + datum(o.datum) : "") + " werden " + (mijn.length === 1 ? "dit punt" : "deze " + mijn.length + " punten") + " aan jou toegewezen:</p><ul>" + mijn.map(rij).join("") + "</ul>" + (voTxt ? "<p>" + H(voTxt) + "</p>" : "")
         + "<p>Werk ze af tegen de vermelde datum en meld elk punt klaar <b>met een foto</b> in het aannemersportaal of de werfmodus. BROS controleert en sluit het punt af.</p>" + (c.user_id ? knop(PORTAAL.URL_AANNEMER, "Naar het aannemersportaal") : "<p>Antwoord op deze mail met een foto zodra een punt klaar is.</p>") + "<p>Met vriendelijke groeten,<br>" + H(wie.name) + " — BROS</p>");
-      const tekst = aanhef + ",\n\nBij de oplevering van " + proj + (o.datum ? " op " + datum(o.datum) : "") + " werden deze punten aan jou toegewezen:\n" + mijn.map(v => "- #" + (v.aanvulling ? "A" + v.aanvulling + "." : "") + v.opl_nr + " " + (v.titel || "") + (v.ruimte ? " (" + v.ruimte + ")" : "") + (v.deadline ? " — tegen " + datum(v.deadline) : "")).join("\n")
+      const tekst = aanhef + ",\n\nBij de oplevering van " + proj + (o.datum ? " op " + datum(o.datum) : "") + " werden deze punten aan jou toegewezen:\n" + mijn.map(v => "- #" + (v.aanvulling ? "A" + v.aanvulling + "." : "") + v.opl_nr + " " + (v.titel || "") + (v.ruimte ? " (" + v.ruimte + ")" : "") + (v.deadline ? " — tegen " + datum(v.deadline) : "")).join("\n") + (voTxt ? "\n\n" + voTxt : "")
         + "\n\nMeld elk punt klaar met een foto" + (c.user_id ? " in het aannemersportaal: " + PORTAAL.URL_AANNEMER : " door op deze mail te antwoorden.") + "\n\n" + wie.name + " — BROS";
       portaalMail(email, "Opleverpunten · " + proj, tekst, html); naar.push(email);
     });
@@ -995,7 +997,8 @@ function naserviceMeldingen(opt) {
   Object.keys(gemeld).forEach(id => { try { pbAdmin("/rest/v1/naservice_gebeurtenissen?id=eq." + id, "patch", { gemeld_op: new Date().toISOString(), gemeld_naar: gemeld[id].join(", ").slice(0, 500) }); } catch (e) { Logger.log("Naservice gemeld " + id + ": " + e); } });
   return { ok: true, naar: [...new Set(naar)] };
 }
-/** elk uur: projecten waarvan de termijn verstreken is → definitief opgeleverd + proces-verbaal; manueel definitief zonder pv → pv */
+/** elk uur: projecten waarvan de termijn verstreken is → definitief opgeleverd + proces-verbaal; manueel definitief zonder pv → pv.
+ *  1.87 (script 076): staan er dan nog naservicepunten of opleverpunten open, dan niet automatisch — BROS krijgt één melding en beslist. */
 function naserviceOpleveringen() {
   let ps; try { ps = pbAdmin("/rest/v1/projecten?voorlopig_opgeleverd_op=not.is.null&definitief_pv_drive_id=is.null&select=id,voorlopig_opgeleverd_op,oplevering_termijn_maanden,definitief_opgeleverd_op&limit=200", "get") || []; }
   catch (e) { return; }   // vóór script 069
@@ -1004,10 +1007,187 @@ function naserviceOpleveringen() {
     const einde = nsPlusMaanden(String(p.voorlopig_opgeleverd_op), p.oplevering_termijn_maanden);
     if (!p.definitief_opgeleverd_op) {
       if (einde > vandaag) return;
+      const open = opleveringOpenPunten(p.id);
+      if (open) { opleveringWacht(p.id, einde, open); return; }
       pbAdmin("/rest/v1/projecten?id=eq." + p.id + "&definitief_opgeleverd_op=is.null", "patch", { definitief_opgeleverd_op: einde, definitief_automatisch: true });
     }
     opleveringPv(p.id, null);
   } catch (e) { Logger.log("Definitieve oplevering " + p.id + ": " + e); } });
+}
+/* =====================================================================
+   1.87 (script 076) — het traject na de oplevering (elk uur overdag, via documentenDigest):
+   - aannemers: melding bij de voorlopige oplevering (wie opleverpunten heeft, kreeg ze al in de puntenmail) en bij de definitieve;
+   - opleverpunten bij aannemers: herinnering 3 werkdagen vóór de deadline, op de deadline, daarna wekelijks (max. 3);
+     na de 2e herinnering te laat ook een melding aan de projectleider — gebundeld per aannemer per dag, enkel op werkdagen;
+   - alle restpunten afgewerkt → financiële afsluiting: per factuur betaald (op tijd of hoeveel dagen te laat), wat nog openstaat,
+     wat nog op te maken is en de inhouding; mail aan de projectleider en BROS, en een taak als er iets openstaat;
+   - termijn verstreken met open punten → één melding: BROS beslist (naserviceOpleveringen);
+   - tevredenheid ingevuld in het klantenportaal → melding aan de projectleider.
+   ===================================================================== */
+const TRAJECT = { VOOR_WERKDAGEN: 3, NA_DAGEN: 7, NA_MAX: 3, RECENT_DAGEN: 30 };
+function trjWerkdagen(van, tot) {   // werkdagen na 'van' tot en met 'tot' (ISO-datums)
+  let n = 0; const d = new Date(van + "T12:00:00Z"), e = new Date(tot + "T12:00:00Z");
+  while (d < e) { d.setUTCDate(d.getUTCDate() + 1); const w = d.getUTCDay(); if (w !== 0 && w !== 6) n++; }
+  return n;
+}
+function trjAannemers(pid) {
+  const pcs = pbAdmin("/rest/v1/project_contacten?project_id=eq." + pid + "&rol=eq.aannemer&select=contact_id", "get") || [];
+  return pcs.length ? pbIn("/rest/v1/contacten?", "id", pcs.map(x => x.contact_id), "&actief=eq.true&select=id,naam,contactpersoon,email,user_id").filter(c => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(String(c.email || "").trim())) : [];
+}
+function trjLead(p) { const l = p && p.lead ? (pbAdmin("/rest/v1/profiles?id=eq." + p.lead + "&select=id,name,email", "get") || [])[0] : null; return l || null; }
+function trjWrap(inner) { return "<div style=\"font-family:Helvetica,Arial,sans-serif;font-size:15px;line-height:1.5;color:#1B1E1C;max-width:640px\">" + inner + "</div>"; }
+function trjKnop(url, t) { return "<p style=\"margin:24px 0\"><a href=\"" + url + "\" style=\"background:#1B1E1C;color:#fff;text-decoration:none;padding:12px 20px;border-radius:8px;font-weight:600;display:inline-block\">" + t + "</a></p>"; }
+function trjEu(n) { return "€ " + Number(n || 0).toFixed(2).replace(".", ",").replace(/\B(?=(\d{3})+(?!\d))/g, "."); }
+/** open naservicepunten (zichtbaar voor de klant) en opleverpunten van een project — 0 = niets meer open */
+function opleveringOpenPunten(pid) {
+  let n = 0;
+  try { n += (pbAdmin("/rest/v1/naservice_punten?project_id=eq." + pid + "&klant_zichtbaar=is.true&status=not.in.(afgesloten,geweigerd)&select=id", "get") || []).length; } catch (e) { }
+  try {
+    const os = (pbAdmin("/rest/v1/opleveringen?project_id=eq." + pid + "&status=in.(getekend,bevestigd)&besluit=eq.met&select=id", "get") || []).map(o => o.id);
+    if (os.length) n += pbIn("/rest/v1/vaststellingen?", "oplevering_id", os, "&status=not.in.(gecontroleerd,vervallen)&select=id").length;
+  } catch (e) { }
+  return n;
+}
+/** termijn verstreken met open punten: één melding aan BROS (opnieuw als BROS de termijn verlengt en die weer verstrijkt) */
+function opleveringWacht(pid, einde, open) {
+  const p = (pbAdmin("/rest/v1/projecten?id=eq." + pid + "&select=id,nummer,klant,naam,adres,lead,definitief_wacht_op", "get") || [])[0];
+  if (!p || p.definitief_wacht_op) return;
+  const lead = trjLead(p); const proj = [p.nummer, p.klant].filter(Boolean).join(" · ");
+  const tekst = "De termijn tot de definitieve oplevering van " + proj + " liep af op " + nsDatum(einde) + ", maar er " + (open === 1 ? "staat nog 1 punt" : "staan nog " + open + " punten") + " open (naservice of oplevering). Het Planbord levert daarom niet automatisch definitief op.\n\nBeslis in het Planbord (project › Naservice): definitief opleveren met de open punten als voorbehoud, of de termijn verlengen.";
+  try {
+    GmailApp.sendEmail((lead && lead.email) || YUKI.REPORT_TO, "Beslissen: definitieve oplevering · " + proj, tekst, { htmlBody: trjWrap("<p>" + H(tekst).replace(/\n/g, "<br>") + "</p>" + trjKnop(PORTAAL.URL.replace(/klant\/?$/, "") + "#naservice", "Openen in het Planbord")), name: "BROS Planbord", cc: lead && lead.email && lead.email !== YUKI.REPORT_TO ? YUKI.REPORT_TO : "" });
+    pbAdmin("/rest/v1/projecten?id=eq." + pid, "patch", { definitief_wacht_op: new Date().toISOString() });
+  } catch (e) { Logger.log("Melding definitieve oplevering " + pid + ": " + e); }
+}
+function opleveringTraject() {
+  try { pbAdmin("/rest/v1/klant_tevredenheid?select=id&limit=1", "get"); } catch (e) { return; }   // vóór script 076
+  const vandaag = nsVandaag(), recent = new Date(new Date(vandaag + "T12:00:00Z").getTime() - TRAJECT.RECENT_DAGEN * 864e5).toISOString().slice(0, 10);
+  // 1. aannemers: voorlopig en definitief opgeleverd
+  const ps = pbAdmin("/rest/v1/projecten?voorlopig_opgeleverd_op=not.is.null&or=(aannemers_voorlopig_op.is.null,and(definitief_opgeleverd_op.not.is.null,aannemers_definitief_op.is.null))&select=id,nummer,klant,naam,adres,postcode,gemeente,lead,voorlopig_opgeleverd_op,oplevering_termijn_maanden,definitief_opgeleverd_op,aannemers_voorlopig_op,aannemers_definitief_op&limit=50", "get") || [];
+  ps.forEach(p => { try { trjAannemersMelden(p, vandaag, recent); } catch (e) { Logger.log("Aannemers melden " + p.id + ": " + e); } });
+  // 2. financiële afsluiting
+  const af = pbAdmin("/rest/v1/projecten?restpunten_af_op=not.is.null&fin_check_op=is.null&definitief_opgeleverd_op=is.null&select=id,nummer,klant,naam,lead,fase_nr,restpunten_af_op&limit=20", "get") || [];
+  af.forEach(p => { try { finAfsluiting(p); } catch (e) { Logger.log("Financiële afsluiting " + p.id + ": " + e); } });
+  // 3. herinneringen opleverpunten (één ronde per werkdag)
+  try { opleverpuntenHerinneren(vandaag); } catch (e) { Logger.log("Opleverpunten herinneren: " + e); }
+  // 4. tevredenheid
+  try { tevredenheidMelden(); } catch (e) { Logger.log("Tevredenheid melden: " + e); }
+}
+function trjAannemersMelden(p, vandaag, recent) {
+  const proj = projAan(p); const einde = nsPlusMaanden(String(p.voorlopig_opgeleverd_op), p.oplevering_termijn_maanden || 12);
+  const definitief = !!p.definitief_opgeleverd_op;
+  const nu = new Date().toISOString(); const markeer = definitief ? { aannemers_definitief_op: nu, aannemers_voorlopig_op: p.aannemers_voorlopig_op || nu } : { aannemers_voorlopig_op: nu };   // definitief: nooit nog een voorlopige melding achteraf
+  const datumMoment = definitief ? p.definitief_opgeleverd_op : p.voorlopig_opgeleverd_op;
+  if (String(datumMoment) < recent) { pbAdmin("/rest/v1/projecten?id=eq." + p.id, "patch", markeer); return; }   // oude oplevering: niet meer melden
+  const cs = trjAannemers(p.id);
+  let metPunten = [];
+  if (!definitief) { try { metPunten = (pbAdmin("/rest/v1/vaststellingen?project_id=eq." + p.id + "&oplevering_id=not.is.null&contact_id=not.is.null&select=contact_id", "get") || []).map(v => v.contact_id); } catch (e) { } }
+  const naar = [];
+  cs.filter(c => metPunten.indexOf(c.id) < 0).forEach(c => {
+    if (!mailRuimte(1)) return;
+    const aanhef = "Beste " + (c.contactpersoon || c.naam || "");
+    const zin = definitief
+      ? "Het project " + proj + " is op " + nsDatum(p.definitief_opgeleverd_op) + " definitief opgeleverd. De waarborgtermijn is afgelopen; vanaf nu gelden de wettelijke waarborgen (verborgen gebreken en de tienjarige aansprakelijkheid)."
+      : "Het project " + proj + " is op " + nsDatum(p.voorlopig_opgeleverd_op) + " voorlopig opgeleverd. De waarborgtermijn loopt tot " + nsDatum(einde) + ": wat de klant in die periode meldt over jouw werk, bezorgen we je via het aannemersportaal.";
+    portaalMail(String(c.email).trim(), (definitief ? "Definitief opgeleverd · " : "Voorlopig opgeleverd · ") + proj, aanhef + ",\n\n" + zin + "\n\nBedankt voor de samenwerking.\n\nBROS",
+      trjWrap("<p>" + H(aanhef) + ",</p><p>" + H(zin) + "</p>" + (c.user_id ? trjKnop(PORTAAL.URL_AANNEMER, "Naar het aannemersportaal") : "") + "<p>Bedankt voor de samenwerking.<br>BROS</p>"));
+    naar.push(String(c.email).trim());
+  });
+  pbAdmin("/rest/v1/projecten?id=eq." + p.id, "patch", markeer);
+  return naar;
+}
+/** financiële afsluiting van één project (alle restpunten afgewerkt) */
+function finAfsluiting(p) {
+  if (!eenmalig("fin:" + p.id, 3600)) return null;
+  const vandaag = nsVandaag(); const r2 = (n) => Math.round(Number(n || 0) * 100) / 100;
+  const vs = pbAdmin("/rest/v1/vorderingen?project_id=eq." + p.id + "&select=id,nr,soort,omschrijving,factuurnummer,status,datum,vervaldag,bedrag_excl,btw_bedrag,open_bedrag,betaald_op&order=nr", "get") || [];
+  let bet = []; try { bet = vs.length ? pbIn("/rest/v1/vordering_betalingen?", "vordering_id", vs.map(v => v.id), "&select=vordering_id,datum,bedrag") : []; } catch (e) { bet = []; }
+  const facturen = vs.filter(v => v.status !== "opgemaakt" && Number(v.bedrag_excl || 0) > 0).map(v => {
+    const incl = r2(Number(v.bedrag_excl || 0) + Number(v.btw_bedrag || 0)); const bs = bet.filter(b => b.vordering_id === v.id).sort((a, b) => String(a.datum).localeCompare(String(b.datum)));
+    const open = v.status === "betaald" ? 0 : v.open_bedrag != null && Number(v.open_bedrag) < incl ? r2(v.open_bedrag) : incl;
+    const laatste = v.status === "betaald" ? (bs.length ? bs[bs.length - 1].datum : v.betaald_op) : null;
+    const teLaat = v.vervaldag ? (v.status === "betaald" ? (laatste ? Math.max(0, dagenTussen(v.vervaldag, String(laatste).slice(0, 10))) : null) : Math.max(0, dagenTussen(v.vervaldag, vandaag))) : null;
+    return { nr: v.factuurnummer || (v.nr === 0 ? "voorschot" : "#" + v.nr), incl: incl, open: open, status: v.status, vervaldag: v.vervaldag, betaald_op: laatste, te_laat: teLaat, delen: bs.length };
+  });
+  const opgemaakt = vs.filter(v => v.status === "opgemaakt").length;
+  let inhouding = 0; try { (pbAdmin("/rest/v1/opleveringen?project_id=eq." + p.id + "&betaling=not.is.null&select=betaling", "get") || []).forEach(o => { inhouding += Number((o.betaling || {}).inhouding || 0); }); } catch (e) { }
+  const open = r2(facturen.reduce((t, f) => t + f.open, 0)), laat = facturen.filter(f => f.te_laat > 0);
+  const samen = { op: new Date().toISOString(), facturen: facturen, open: open, te_laat: laat.length, opgemaakt: opgemaakt, inhouding: r2(inhouding) };
+  const proj = [p.nummer, p.klant].filter(Boolean).join(" · "); const lead = trjLead(p);
+  const regel = (f) => "Factuur " + f.nr + " · " + trjEu(f.incl) + " · " + (f.status === "betaald" ? "betaald" + (f.betaald_op ? " op " + nsDatum(f.betaald_op) : "") + (f.te_laat > 0 ? " — " + f.te_laat + " dagen na de vervaldag" : f.te_laat === 0 ? " — op tijd" : "") : "nog " + trjEu(f.open) + " open" + (f.te_laat > 0 ? " — " + f.te_laat + " dagen over de vervaldag" : f.vervaldag ? " — vervaldag " + nsDatum(f.vervaldag) : "")) + (f.delen > 1 ? " (" + f.delen + " betalingen)" : "");
+  const besluit = open > 0.01 ? "Er staat nog " + trjEu(open) + " open." : "Alle facturen zijn betaald.";
+  const extra = [opgemaakt ? opgemaakt + " factu" + (opgemaakt === 1 ? "ur staat" : "ren staan") + " nog op 'op te maken'." : "", inhouding > 0.01 ? "Inhouding van de oplevering: " + trjEu(inhouding) + " — vrijgeven en factureren (zie de taak in het project)." : ""].filter(Boolean);
+  const tekst = "Alle opleverpunten van " + proj + " zijn afgewerkt (" + nsDatum(p.restpunten_af_op) + "). Het dossier gaat naar de waarborgtermijn.\n\nFinanciële afsluiting: " + besluit + "\n" + (facturen.length ? facturen.map(regel).join("\n") : "Nog geen verzonden facturen.") + (extra.length ? "\n\n" + extra.join("\n") : "") + "\n\nDe volledige stand staat in het Planbord (project › Facturatie).";
+  const html = trjWrap("<p>Alle opleverpunten van <b>" + H(proj) + "</b> zijn afgewerkt (" + nsDatum(p.restpunten_af_op) + "). Het dossier gaat naar de <b>waarborgtermijn</b>.</p><h3 style=\"font-size:15px;margin:16px 0 6px\">Financiële afsluiting — " + H(besluit) + "</h3><ul>" + (facturen.length ? facturen.map(f => "<li style=\"margin:3px 0;" + (f.open > 0.01 || f.te_laat > 0 ? "color:#B93A34" : "") + "\">" + H(regel(f)) + "</li>").join("") : "<li>Nog geen verzonden facturen.</li>") + "</ul>" + extra.map(x => "<p>" + H(x) + "</p>").join("") + trjKnop(PORTAAL.URL.replace(/klant\/?$/, ""), "Openen in het Planbord"));
+  GmailApp.sendEmail((lead && lead.email) || YUKI.REPORT_TO, (open > 0.01 ? "Financiële afsluiting: nog " + trjEu(open) + " open · " : "Financiële afsluiting in orde · ") + proj, tekst, { htmlBody: html, name: "BROS Planbord", cc: lead && lead.email && lead.email !== YUKI.REPORT_TO ? YUKI.REPORT_TO : "" });
+  if (open > 0.01 || opgemaakt) {
+    let fase = p.fase_nr; try { const f = (pbAdmin("/rest/v1/fasen?actief=is.true&naam=ilike.oplevering&select=nr", "get") || [])[0]; if (f) fase = f.nr; } catch (e) { }
+    const eind = new Date(new Date(vandaag + "T12:00:00Z").getTime() + 3 * 864e5).toISOString().slice(0, 10);
+    pbAdmin("/rest/v1/taken", "post", { project_id: p.id, titel: open > 0.01 ? "Saldo opvolgen: nog " + trjEu(open) + " open (financiële afsluiting)" : "Financiële afsluiting: facturen op 'op te maken' versturen", fase_nr: fase, assignee: lead ? lead.id : null, status: "todo", start: eind, eind: eind, uren_gepland: 0, volgorde: 9950, notitie: (besluit + (extra.length ? " " + extra.join(" ") : "")).slice(0, 500) }, "return=minimal");
+  }
+  pbAdmin("/rest/v1/projecten?id=eq." + p.id, "patch", { fin_check_op: samen.op, fin_check: samen });
+  return samen;
+}
+/** opleverpunten bij aannemers: herinneren rond de deadline (één ronde per werkdag, vanaf 8 uur) */
+function opleverpuntenHerinneren(vandaag, forceer) {
+  const props = PropertiesService.getScriptProperties();
+  const nu = new Date(); const w = new Date(vandaag + "T12:00:00Z").getUTCDay();
+  if (!forceer && (w === 0 || w === 6 || Number(Utilities.formatDate(nu, "Europe/Brussels", "H")) < 8 || props.getProperty("OPL_PUNTEN_DAG") === vandaag)) return null;
+  props.setProperty("OPL_PUNTEN_DAG", vandaag);
+  const os = pbAdmin("/rest/v1/opleveringen?status=in.(getekend,bevestigd)&besluit=eq.met&select=id,nr,project_id&limit=300", "get") || [];
+  if (!os.length) return { naar: [] };
+  const ps = pbIn("/rest/v1/vaststellingen?", "oplevering_id", os.map(o => o.id), "&status=eq.open&contact_id=not.is.null&deadline=not.is.null&select=id,project_id,oplevering_id,opl_nr,aanvulling,titel,ruimte,deadline,contact_id,opl_herinnerd_op,opl_herinnering,opl_escalatie_op");
+  if (!ps.length) return { naar: [] };
+  const aanv = pbIn("/rest/v1/oplevering_documenten?", "oplevering_id", [...new Set(ps.filter(v => v.aanvulling).map(v => v.oplevering_id))], "&soort=eq.aanvulling&select=oplevering_id,nr");
+  const teDoen = [];
+  ps.filter(v => !v.aanvulling || aanv.some(a => a.oplevering_id === v.oplevering_id && a.nr === v.aanvulling)).forEach(v => {
+    const d = String(v.deadline).slice(0, 10), h = v.opl_herinnering || ""; let soort = "";
+    if (d > vandaag) { if (!h && trjWerkdagen(vandaag, d) <= TRAJECT.VOOR_WERKDAGEN) soort = "voor"; }
+    else if (!h || h === "voor") soort = "dag";
+    else if (/^(dag|na1|na2)$/.test(h) && v.opl_herinnerd_op && dagenTussen(String(v.opl_herinnerd_op), vandaag) >= TRAJECT.NA_DAGEN) soort = h === "dag" ? "na1" : h === "na1" ? "na2" : "na3";
+    if (soort) teDoen.push(Object.assign({}, v, { soort: soort }));
+  });
+  if (!teDoen.length) return { naar: [] };
+  const cs = pbIn("/rest/v1/contacten?", "id", [...new Set(teDoen.map(v => v.contact_id))], "&select=id,naam,contactpersoon,email,user_id");
+  const projs = pbIn("/rest/v1/projecten?", "id", [...new Set(teDoen.map(v => v.project_id))], "&select=id,nummer,klant,naam,adres,lead");
+  const label = (v) => { const d = String(v.deadline).slice(0, 10); return v.soort === "voor" ? "tegen " + nsDatum(d) : d === vandaag ? "vandaag (" + nsDatum(d) + ")" : dagenTussen(d, vandaag) + " dagen te laat (deadline " + nsDatum(d) + ")"; };
+  const naar = [], escal = [];
+  cs.forEach(c => {
+    const email = String(c.email || "").trim(); const mijn = teDoen.filter(v => v.contact_id === c.id);
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email) || !mijn.length || !mailRuimte(1)) return;
+    const aanhef = "Beste " + (c.contactpersoon || c.naam || ""); const laat = mijn.some(v => v.soort !== "voor");
+    const perProj = {}; mijn.forEach(v => (perProj[v.project_id] = perProj[v.project_id] || []).push(v));
+    const blokH = Object.keys(perProj).map(pid => { const p = projs.find(x => x.id === pid) || {}; return "<p style=\"margin:14px 0 4px\"><b>" + H(projAan(p)) + "</b></p><ul>" + perProj[pid].map(v => "<li style=\"margin-bottom:6px\">#" + (v.aanvulling ? "A" + v.aanvulling + "." : "") + v.opl_nr + " " + H(v.titel || "") + (v.ruimte ? " <span style=\"color:#767D78\">· " + H(v.ruimte) + "</span>" : "") + " — <span style=\"color:" + (v.soort === "voor" ? "#1B1E1C" : "#B93A34") + "\">" + H(label(v)) + "</span></li>").join("") + "</ul>"; }).join("");
+    const blokT = Object.keys(perProj).map(pid => { const p = projs.find(x => x.id === pid) || {}; return projAan(p) + ":\n" + perProj[pid].map(v => "- #" + (v.aanvulling ? "A" + v.aanvulling + "." : "") + v.opl_nr + " " + (v.titel || "") + " — " + label(v)).join("\n"); }).join("\n\n");
+    const intro = laat ? "Deze opleverpunten zijn nog niet klaar gemeld, terwijl de afgesproken datum bereikt of voorbij is:" : "Een herinnering: deze opleverpunten moeten binnenkort klaar zijn:";
+    portaalMail(email, (laat ? "Opleverpunten te laat" : "Herinnering opleverpunten") + " · BROS", aanhef + ",\n\n" + intro + "\n\n" + blokT + "\n\nMeld elk punt klaar met een foto" + (c.user_id ? " in het aannemersportaal: " + PORTAAL.URL_AANNEMER : " door op deze mail te antwoorden.") + " Lukt de datum niet, laat het ons dan weten.\n\nBROS",
+      trjWrap("<p>" + H(aanhef) + ",</p><p>" + H(intro) + "</p>" + blokH + "<p>Meld elk punt klaar <b>met een foto</b>" + (c.user_id ? " in het aannemersportaal of de werfmodus." : " door op deze mail te antwoorden.") + " Lukt de datum niet, laat het ons dan weten.</p>" + (c.user_id ? trjKnop(PORTAAL.URL_AANNEMER, "Naar het aannemersportaal") : "") + "<p>BROS</p>"));
+    naar.push(email);
+    mijn.forEach(v => {
+      const patch = { opl_herinnerd_op: vandaag, opl_herinnering: v.soort };
+      if (v.soort === "na1" && !v.opl_escalatie_op) { patch.opl_escalatie_op = new Date().toISOString(); escal.push(Object.assign({}, v, { aannemer: c.naam })); }
+      pbAdmin("/rest/v1/vaststellingen?id=eq." + v.id, "patch", patch, "return=minimal");
+    });
+  });
+  // escalatie: per projectleider één mail
+  const perLead = {}; escal.forEach(v => { const p = projs.find(x => x.id === v.project_id) || {}; const k = p.lead || "-"; (perLead[k] = perLead[k] || []).push({ v: v, p: p }); });
+  Object.keys(perLead).forEach(k => { try {
+    const lead = k !== "-" ? trjLead({ lead: k }) : null; const l = perLead[k];
+    const tekst = "Deze opleverpunten zijn nu twee keer herinnerd na de deadline en nog niet klaar gemeld:\n\n" + l.map(x => "- " + projAan(x.p) + " · #" + (x.v.aanvulling ? "A" + x.v.aanvulling + "." : "") + x.v.opl_nr + " " + (x.v.titel || "") + " · " + x.v.aannemer + " · deadline " + nsDatum(x.v.deadline)).join("\n") + "\n\nBel de aannemer of zoek een andere oplossing; de klant ziet de stand van elk punt in zijn portaal.";
+    GmailApp.sendEmail((lead && lead.email) || YUKI.REPORT_TO, "Opleverpunten blijven liggen (" + l.length + ")", tekst, { htmlBody: trjWrap("<p>" + H(tekst).replace(/\n/g, "<br>") + "</p>"), name: "BROS Planbord" });
+  } catch (e) { Logger.log("Escalatie opleverpunten: " + e); } });
+  return { naar: naar, escalatie: escal.length };
+}
+function tevredenheidMelden() {
+  const ts = pbAdmin("/rest/v1/klant_tevredenheid?gemeld_op=is.null&select=id,project_id,naam,totaal,communicatie,afwerking,opmerking,review_klik&limit=20", "get") || [];
+  ts.forEach(t => { try {
+    const p = (pbAdmin("/rest/v1/projecten?id=eq." + t.project_id + "&select=id,nummer,klant,lead", "get") || [])[0] || {};
+    const lead = trjLead(p); const proj = [p.nummer, p.klant].filter(Boolean).join(" · ");
+    const ster = (n) => n ? "★".repeat(n) + "☆".repeat(5 - n) + " (" + n + "/5)" : "—";
+    const tekst = (t.naam || "De klant") + " vulde de tevredenheidsvraag in voor " + proj + ".\n\nAlgemeen: " + ster(t.totaal) + "\nCommunicatie: " + ster(t.communicatie) + "\nAfwerking: " + ster(t.afwerking) + (t.opmerking ? "\n\nOpmerking: " + t.opmerking : "") + (t.review_klik ? "\n\nKlikte door naar de Google-review." : "");
+    GmailApp.sendEmail((lead && lead.email) || YUKI.REPORT_TO, "Tevredenheid " + t.totaal + "/5 · " + proj, tekst, { htmlBody: trjWrap("<p>" + H(tekst).replace(/\n/g, "<br>") + "</p>"), name: "BROS Planbord" });
+    pbAdmin("/rest/v1/klant_tevredenheid?id=eq." + t.id, "patch", { gemeld_op: new Date().toISOString() });
+  } catch (e) { Logger.log("Tevredenheid " + t.id + ": " + e); } });
 }
 /** actie "oplevering": het pv meteen maken na een manuele definitieve oplevering (enkel beheer) */
 function opleveringActie(body) {
@@ -1051,7 +1231,10 @@ function opleveringPv(pid, wie) {
     if (d) { docId = d.id; pbAdmin("/rest/v1/documenten?id=eq." + d.id, "patch", { gemeld_klant: true }); pbAdmin("/rest/v1/projecten?id=eq." + pid, "patch", { definitief_pv_document: d.id }); }
   } catch (e) { Logger.log("PV document " + pid + ": " + e); }
   // mail: klant (enkel bij een recente oplevering — een oude oplevering die BROS nu pas aanvinkt, mailen we niet) + BROS
-  const recent = p.definitief_opgeleverd_op >= nsPlusMaanden(nsVandaag(), -1);
+  // 1.87: na afloop van de termijn (automatisch of door BROS na de melding) gebeurt de definitieve oplevering stil voor de klant —
+  // het pv staat in zijn portaal (Documenten), zonder mail. Enkel een vervroegde oplevering door BROS wordt de klant nog gemaild.
+  const naTermijn = !!p.definitief_automatisch || p.definitief_opgeleverd_op >= nsPlusMaanden(String(p.voorlopig_opgeleverd_op), p.oplevering_termijn_maanden);
+  const recent = !naTermijn && p.definitief_opgeleverd_op >= nsPlusMaanden(nsVandaag(), -1);
   const lead = p.lead ? (pbAdmin("/rest/v1/profiles?id=eq." + p.lead + "&select=name,email", "get") || [])[0] : null;
   const naarLijst = [];
   const intro = "Je woning (" + proj + ") is op " + nsDatum(p.definitief_opgeleverd_op) + " definitief opgeleverd" + (p.definitief_automatisch ? ", na afloop van de termijn van " + p.oplevering_termijn_maanden + " maanden na de voorlopige oplevering" : "") + ". In bijlage vind je het proces-verbaal" + (open.length ? "; de " + open.length + " punt" + (open.length === 1 ? " dat nog openstaat, volgen we" : "en die nog openstaan, volgen we") + " verder op (voorbehoud)." : ".");
@@ -1059,9 +1242,9 @@ function opleveringPv(pid, wie) {
     const html2 = "<div style=\"font-family:Helvetica,Arial,sans-serif;font-size:15px;line-height:1.5;color:#1B1E1C;max-width:640px\"><p>Beste " + H(c.contactpersoon || c.naam) + ",</p><p>" + H(intro) + "</p><p>Bedankt voor het vertrouwen. Het proces-verbaal staat ook in je klantenportaal onder Documenten.</p><p style=\"margin:24px 0\"><a href=\"" + PORTAAL.URL + "\" style=\"background:#1B1E1C;color:#fff;text-decoration:none;padding:12px 20px;border-radius:8px;font-weight:600;display:inline-block\">Naar je klantenportaal</a></p><p>" + H(lead ? lead.name : "Het team") + " — BROS</p></div>";
     portaalMail(String(c.email).trim(), "Definitieve oplevering · " + proj, "Beste " + (c.contactpersoon || c.naam) + ",\n\n" + intro + "\n\nJe klantenportaal: " + PORTAAL.URL + "\n\nBROS", html2, [pdf]); naarLijst.push(String(c.email).trim());
   });
-  try { GmailApp.sendEmail((lead && lead.email) || YUKI.REPORT_TO, "Definitief opgeleverd · " + proj, intro.replace(/^Je woning/, "Het project") + (open.length ? "\n\nVoorbehoud: " + open.map(n => "NS-" + ("00" + n.nr).slice(-3) + " " + n.titel).join(", ") : "") + (recent ? (naarLijst.length ? "\n\nDe klant kreeg het pv per mail: " + naarLijst.join(", ") : "\n\nGeen klant met e-mailadres: bezorg het pv zelf.") : "\n\nDe oplevering ligt al meer dan een maand achter ons: de klant werd niet gemaild."), { attachments: [pdf], name: "BROS Planbord" }); } catch (e) { Logger.log("PV-mail BROS: " + e); }
+  try { GmailApp.sendEmail((lead && lead.email) || YUKI.REPORT_TO, "Definitief opgeleverd · " + proj, intro.replace(/^Je woning/, "Het project") + (open.length ? "\n\nVoorbehoud: " + open.map(n => "NS-" + ("00" + n.nr).slice(-3) + " " + n.titel).join(", ") : "") + (recent ? (naarLijst.length ? "\n\nDe klant kreeg het pv per mail: " + naarLijst.join(", ") : "\n\nGeen klant met e-mailadres: bezorg het pv zelf.") : naTermijn ? "\n\nNa afloop van de termijn: de klant werd niet gemaild (stilzwijgend). Het pv staat in zijn klantenportaal onder Documenten. De aannemers krijgen een melding." : "\n\nDe oplevering ligt al meer dan een maand achter ons: de klant werd niet gemaild."), { attachments: [pdf], name: "BROS Planbord" }); } catch (e) { Logger.log("PV-mail BROS: " + e); }
   try { const g = (pbAdmin("/rest/v1/naservice_gebeurtenissen?project_id=eq." + pid + "&soort=eq.definitief&select=id&order=created_at.desc&limit=1", "get") || [])[0];
-    if (g) pbAdmin("/rest/v1/naservice_gebeurtenissen?id=eq." + g.id, "patch", { gemeld_op: new Date().toISOString(), gemeld_naar: naarLijst.length ? "klant: " + naarLijst.join(", ") + " (met pv)" : "pv bewaard" }); } catch (e) { }
+    if (g) pbAdmin("/rest/v1/naservice_gebeurtenissen?id=eq." + g.id, "patch", { gemeld_op: new Date().toISOString(), gemeld_naar: naarLijst.length ? "klant: " + naarLijst.join(", ") + " (met pv)" : naTermijn ? "pv in het klantenportaal (stilzwijgend, geen mail)" : "pv bewaard" }); } catch (e) { }
   return { ok: true, file: { id: f.getId(), url: f.getUrl(), name: f.getName() }, document: docId, naar: naarLijst };
 }
 /* =====================================================================
@@ -2037,8 +2220,8 @@ const BACKUP_TABELLEN = ["profiles", "tarieven", "fasen", "standaardtaken", "pro
   "taak_voorstellen", "assistent_gesprekken", "assistent_berichten", "prijsaanvragen", "prijsaanvraag_regels", "prijsvragen", "prijsvraag_gunningen", "tekenplannen", "plan_objecten", "plan_versies", "plan_symbolen",
   "aannemer_meetstaten", "aannemer_meetstaat_posten", "keuzes", "keuze_opties", "meerwerk_aanvragen", "werf_fotos", "werf_updates", "woningdossier",
   "aannemer_facturen", "aannemer_hulp", "betaalherinneringen", "fin_plan", "fin_vaste_kosten", "fin_instellingen",
-  "vergaderingen", "verwerkingen", "vergadering_uitvoer", "vergadering_punten", "vergadering_feedback", "verwerker_status", "ms_raming", "document_aannemers", "goedkeuring_aannemers", "naservice_punten", "naservice_gebeurtenissen", "project_arbeiders", "werk_uren", "kastickets", "opleveringen", "oplevering_documenten", "oplevering_log", "vordering_betalingen"];   // 1.86 (script 075) · 1.85 (script 074) · 1.49 (script 047), 1.50 (048), 1.52 (049), 1.54 (051), 1.55 (052), 1.56 (053)
-const BACKUP_OPTIONEEL = ["aannemer_facturen", "aannemer_hulp", "betaalherinneringen", "fin_plan", "fin_vaste_kosten", "fin_instellingen", "vergaderingen", "verwerkingen", "vergadering_uitvoer", "vergadering_punten", "vergadering_feedback", "verwerker_status", "ms_raming", "document_aannemers", "goedkeuring_aannemers", "naservice_punten", "naservice_gebeurtenissen", "project_arbeiders", "werk_uren", "kastickets", "opleveringen", "oplevering_documenten", "oplevering_log", "vordering_betalingen"];   // bestaan pas na script 047/049: ontbreken is dan geen back-upfout
+  "vergaderingen", "verwerkingen", "vergadering_uitvoer", "vergadering_punten", "vergadering_feedback", "verwerker_status", "ms_raming", "document_aannemers", "goedkeuring_aannemers", "naservice_punten", "naservice_gebeurtenissen", "project_arbeiders", "werk_uren", "kastickets", "opleveringen", "oplevering_documenten", "oplevering_log", "vordering_betalingen", "klant_tevredenheid"];   // 1.87 (script 076) · 1.86 (script 075) · 1.85 (script 074) · 1.49 (script 047), 1.50 (048), 1.52 (049), 1.54 (051), 1.55 (052), 1.56 (053)
+const BACKUP_OPTIONEEL = ["aannemer_facturen", "aannemer_hulp", "betaalherinneringen", "fin_plan", "fin_vaste_kosten", "fin_instellingen", "vergaderingen", "verwerkingen", "vergadering_uitvoer", "vergadering_punten", "vergadering_feedback", "verwerker_status", "ms_raming", "document_aannemers", "goedkeuring_aannemers", "naservice_punten", "naservice_gebeurtenissen", "project_arbeiders", "werk_uren", "kastickets", "opleveringen", "oplevering_documenten", "oplevering_log", "vordering_betalingen", "klant_tevredenheid"];   // bestaan pas na script 047/049: ontbreken is dan geen back-upfout
 const BACKUP_ORDE = { fasen: "nr", loten: "nr", tarieven: "user_id", instellingen: "key", klant_timing: "project_id,fase_nr", prijsvraag_gunningen: "prijsvraag_id,post_id", meetstaat_prijzen: "post_id", plan_symbolen: "code", verwerker_status: "naam", document_aannemers: "document_id,contact_id" };
 function onderhoud(volledig) {
   const cache = CacheService.getScriptCache();
@@ -2134,6 +2317,7 @@ function documentenDigest() {
   try { herinneringenVersturen(); } catch (e) { Logger.log("Herinneringen versturen: " + e); }   // vangnet: goedgekeurde herinneringen die nog niet vertrokken
   try { documentenDigestAannemers(); } catch (e) { Logger.log("Documenten per aannemer melden: " + e); }   // 1.56 (script 053)
   try { naserviceOpleveringen(); } catch (e) { Logger.log("Definitieve opleveringen: " + e); }   // 1.77 (script 069)
+  try { opleveringTraject(); } catch (e) { Logger.log("Traject na de oplevering: " + e); }   // 1.87 (script 076)
   try { naserviceMeldingen(); } catch (e) { Logger.log("Naservice melden: " + e); }   // 1.77 (script 069)
   try { kasticketsMailen(); } catch (e) { Logger.log("Kastickets naar Yuki: " + e); }   // 1.80 (script 071): vangnet
   const docs = pbAdmin("/rest/v1/documenten?or=(gemeld_klant.eq.false,gemeld_aannemers.eq.false)&select=id,project_id,naam,pad,url,gedeeld,gedeeld_aannemers,gedeeld_op,gedeeld_aannemers_op,gemeld_klant,gemeld_aannemers&limit=500", "get") || [];
@@ -2812,7 +2996,7 @@ function weekoverzicht(proef) {
   const d = (s) => s ? String(s).slice(8, 10) + "/" + String(s).slice(5, 7) + "/" + String(s).slice(0, 4) : "";
   const eu = (n) => "€ " + Number(n || 0).toFixed(2).replace(".", ",").replace(/\B(?=(\d{3})+(?!\d))/g, ".");
   const na = (t, since) => t && new Date(t).getTime() > since;
-  const FASE_EN = { "Ondertekenen contract": "Contract signing", "Opmeting": "Survey", "Ontwerpfase": "Design phase", "Bespreking voorontwerp": "Preliminary design review", "Definitief ontwerp": "Final design", "Ruwbouw": "Structural works", "Buitenschrijnwerk": "Exterior joinery", "Technieken": "Building services", "Bezetting": "Plastering", "Vloeren": "Flooring", "Opmeting maatwerk": "Custom joinery survey", "Installatie maatwerk": "Custom joinery installation", "Afwerking": "Finishing", "Kennismaking": "Introduction", "Voorontwerp": "Preliminary design", "Meetstaat en offerte": "Bill of quantities and quotation", "Uitvoering": "Execution", "Oplevering": "Handover" };   // fasenamen in de Engelse mail (zelfde als klant/i18n-en.js)
+  const FASE_EN = { "Ondertekenen contract": "Contract signing", "Opmeting": "Survey", "Ontwerpfase": "Design phase", "Bespreking voorontwerp": "Preliminary design review", "Definitief ontwerp": "Final design", "Ruwbouw": "Structural works", "Buitenschrijnwerk": "Exterior joinery", "Technieken": "Building services", "Bezetting": "Plastering", "Vloeren": "Flooring", "Opmeting maatwerk": "Custom joinery survey", "Installatie maatwerk": "Custom joinery installation", "Afwerking": "Finishing", "Kennismaking": "Introduction", "Voorontwerp": "Preliminary design", "Meetstaat en offerte": "Bill of quantities and quotation", "Uitvoering": "Execution", "Oplevering": "Handover", "Waarborgtermijn": "Warranty period" };   // fasenamen in de Engelse mail (zelfde als klant/i18n-en.js)
   const TXT = {
     nl: { beste: "Beste", week: "Je week bij BROS voor", stap: "je project zit in stap", nieuw: "Nieuw sinds de vorige keer", wacht: "Wat op je wacht", knop: "Naar je klantenportaal", voet: "Je krijgt deze samenvatting elke maandag als er iets nieuws is. Liever niet? Zet ze uit in je portaal onder Welkom › Op de hoogte blijven.", onderwerp: "Je week bij BROS", verslag: "Verslag", werfverslag: "Werfverslag", doc1: "Nieuw document", docs: "nieuwe documenten", factuur: "Factuur", incl: "incl. btw", excl: "excl. btw", akkoord: "Wacht op je akkoord", voor: "graag vóór", open: "staat open", vervallen: "vervallen sinds", tebetalen: "te betalen vóór", actie1: "Jouw actiepunt", acties: "actiepunten voor jou", tegen: "tegen", fotos: "nieuwe foto's van de werf", foto1: "nieuwe foto van de werf", keuze: "Wacht op je keuze", team: "Het team", portaal: "Portaal" },
     en: { beste: "Dear", week: "Your week with BROS for", stap: "your project is in step", nieuw: "New since last time", wacht: "Waiting for you", knop: "Go to your client portal", voet: "You receive this summary every Monday when there is something new. Prefer not to? Turn it off in your portal under Welcome › Stay informed.", onderwerp: "Your week with BROS", verslag: "Report", werfverslag: "Site report", doc1: "New document", docs: "new documents", factuur: "Invoice", incl: "incl. VAT", excl: "excl. VAT", akkoord: "Awaiting your approval", voor: "please before", open: "is open", vervallen: "overdue since", tebetalen: "due by", actie1: "Your action item", acties: "action items for you", tegen: "by", fotos: "new photos from the site", foto1: "new photo from the site", keuze: "Awaiting your choice", team: "The team", portaal: "Portal" } };
@@ -2838,7 +3022,7 @@ function weekoverzicht(proef) {
       const proj = (p.klant || "") + (p.naam && p.naam !== p.klant ? " · " + p.naam : ""); const fase = fasen.find(f => f.nr === p.fase_nr); const lead = profs.find(u => u.id === p.lead);
       const naam = c.contactpersoon || c.naam; const lijst = (a) => "<ul style=\"padding-left:18px;margin:6px 0 16px\">" + a.map(t => "<li style=\"margin:4px 0\">" + t + "</li>").join("") + "</ul>";
       const html = "<div style=\"font-family:Helvetica,Arial,sans-serif;font-size:15px;line-height:1.5;color:#1B1E1C;max-width:640px\"><p>" + T.beste + " " + H(naam) + ",</p>"
-        + "<p>" + T.week + " <b>" + H(proj) + "</b>" + (fase && p.status === "lopend" ? " — " + T.stap + " " + fase.nr + ": " + H((T === TXT.en && FASE_EN[fase.naam]) || fase.naam) : "") + ".</p>"
+        + "<p>" + T.week + " <b>" + H(proj) + "</b>" + (fase && (p.status === "lopend" || p.status === "voorlopig") ? " — " + T.stap + " " + fase.nr + ": " + H((T === TXT.en && FASE_EN[fase.naam]) || fase.naam) : "") + ".</p>"
         + (nieuw.length ? "<h3 style=\"font-size:15px;margin:18px 0 0\">" + T.nieuw + "</h3>" + lijst(nieuw) : "")
         + (wacht.length ? "<h3 style=\"font-size:15px;margin:18px 0 0\">" + T.wacht + "</h3>" + lijst(wacht) : "")
         + "<p style=\"margin:24px 0\"><a href=\"" + PORTAAL.URL + "\" style=\"background:#1B1E1C;color:#fff;text-decoration:none;padding:12px 20px;border-radius:8px;font-weight:600;display:inline-block\">" + T.knop + "</a></p>"

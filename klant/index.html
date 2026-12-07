@@ -95,6 +95,15 @@
   .pill.betaald { background: var(--ok-soft); color: var(--ok); }
   .pill.verzonden { background: var(--blue-soft); color: var(--blue); }
   .pill.deels { background: linear-gradient(90deg, var(--ok-soft) 50%, var(--blue-soft) 50%); color: var(--ink); }   /* 1.86: deels betaald */
+  /* 1.87: tevredenheidsvraag */
+  .tv-panel { border-color: var(--blue); }
+  .tv-vraag { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+  .tv-label { font-weight: 600; font-size: 14px; }
+  .tv-sterren { display: inline-flex; flex-direction: row-reverse; gap: 2px; }
+  .tv-sterren input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+  .tv-sterren label { cursor: pointer; font-size: 28px; line-height: 1; color: var(--line-2, #ccc); padding: 2px; }
+  .tv-sterren label:hover, .tv-sterren label:hover ~ label, .tv-sterren label:has(input:checked), .tv-sterren label:has(input:checked) ~ label { color: #E0A526; }
+  .tv-sterren input:focus-visible + span { outline: 2px solid var(--blue); outline-offset: 2px; border-radius: 4px; }
   .gefact { white-space: nowrap; }
   .fact-chips { display: flex; gap: 3px; justify-content: flex-end; flex-wrap: wrap; margin-top: 2px; }
   .fact-chip { font: inherit; font-size: 10.5px; line-height: 1; padding: 3px 5px; border-radius: 5px; border: 1px solid var(--line); background: var(--surface-2, #f2f2f4); color: var(--ink-2, inherit); cursor: pointer; }
@@ -210,10 +219,10 @@
 <script src="../config.js?v=1.31.2"></script>
 <script src="../portaal-voorbeeld.js?v=1.51.0"></script>
 <script src="../agenda.js?v=1.42.0"></script>
-<script src="i18n-en.js?v=1.86.0"></script>
+<script src="i18n-en.js?v=1.87.0"></script>
 <script src="ontwerp.js?v=1.63.1"></script>
 <script src="../naservice-weergave.js?v=1.80.0"></script>
-<script src="portaal.js?v=1.86.0"></script>
+<script src="portaal.js?v=1.87.0"></script>
 <script src="naservice-klant.js?v=1.77.0"></script>
 <script src="oplevering-klant.js?v=1.85.0"></script>
 </body>

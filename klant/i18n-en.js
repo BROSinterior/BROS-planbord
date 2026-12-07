@@ -6,6 +6,13 @@
    ===================================================================== */
 (function () {
   const exact = {
+    // 1.87 (script 076): oplevering en tevredenheid
+    "Voorlopig opgeleverd": "Provisionally handed over", "Je project is voorlopig opgeleverd.": "Your project has been provisionally handed over.", "Hoe tevreden ben je?": "How satisfied are you?",
+    "Alle punten van de oplevering zijn afgewerkt. Drie korte vragen — het duurt een halve minuut.": "All handover points have been completed. Three short questions — it takes half a minute.",
+    "Algemeen": "Overall", "Communicatie met BROS": "Communication with BROS", "Afwerking van de werken": "Finish of the works", "Wil je nog iets kwijt? (optioneel)": "Anything else you'd like to share? (optional)",
+    "Versturen": "Send", "Later": "Later", "Dank je wel!": "Thank you!", "Je antwoorden helpen ons om nog beter te worden.": "Your answers help us get even better.",
+    "Wil je je ervaring ook met anderen delen? Een korte review betekent veel voor ons.": "Would you like to share your experience with others? A short review means a lot to us.", "Schrijf een review": "Write a review",
+    "Kies minstens een score bij Algemeen.": "Please choose at least an overall score.",
     // 1.86 (script 075): deelbetalingen
     "Deels betaald": "Partly paid", "Factuurbedrag": "Invoice amount", "Al betaald": "Already paid", "Nog te betalen": "Still to pay",
     // 1.66 (script 062): bankdossier
@@ -168,7 +175,7 @@
     // BROS phases (Planbord "Fases Archx") and older phase names
     "Ondertekenen contract": "Contract signing", "Opmeting": "Survey", "Ontwerpfase": "Design phase", "Bespreking voorontwerp": "Preliminary design review", "Definitief ontwerp": "Final design",
     "Ruwbouw": "Structural works", "Buitenschrijnwerk": "Exterior joinery", "Technieken": "Building services", "Bezetting": "Plastering", "Vloeren": "Flooring", "Opmeting maatwerk": "Custom joinery survey",
-    "Installatie maatwerk": "Custom joinery installation", "Afwerking": "Finishing", "Kennismaking": "Introduction", "Voorontwerp": "Preliminary design", "Meetstaat en offerte": "Bill of quantities and quotation", "Uitvoering": "Execution", "Oplevering": "Handover",
+    "Installatie maatwerk": "Custom joinery installation", "Afwerking": "Finishing", "Kennismaking": "Introduction", "Voorontwerp": "Preliminary design", "Meetstaat en offerte": "Bill of quantities and quotation", "Uitvoering": "Execution", "Oplevering": "Handover", "Waarborgtermijn": "Warranty period",
     // 1.49: facturen van aannemers (script 047)
     "Facturen van aannemers": "Contractor invoices", "Facturen van aannemers en leveranciers van je project die BROS met je deelt.": "Invoices from the contractors and suppliers of your project that BROS shares with you.",
     "Aannemer": "Contractor", "Factuur": "Invoice", "Pdf": "PDF", "Ontvangen door BROS": "Received by BROS", "Goedgekeurd door BROS": "Approved by BROS", "Niet te openen:": "Cannot open:",

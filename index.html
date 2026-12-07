@@ -191,6 +191,15 @@
   .pill.st-afgerond { background: var(--ok-soft); color: var(--ok); }
   .pill.st-deels { background: linear-gradient(90deg, var(--ok-soft) 50%, var(--accent-soft) 50%); color: var(--ink); }   /* 1.86: deels betaald */
   .pill.st-on_hold { background: var(--surface-2); color: var(--muted); }
+  .pill.st-voorlopig { background: linear-gradient(90deg, var(--ok-soft), var(--accent-soft)); color: var(--ok); }   /* 1.87: voorlopig opgeleverd */
+  .pill .pst-traject { font-weight: 500; opacity: .85; }
+  .op-tr { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+  .op-tr-stap { display: flex; gap: 10px; align-items: flex-start; font-size: 13px; opacity: .6; }
+  .op-tr-stap.klaar, .op-tr-stap.nu { opacity: 1; }
+  .op-tr-nr { flex: none; width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; font-size: 12px; font-weight: 700; background: var(--surface-2); color: var(--muted); }
+  .op-tr-stap.klaar .op-tr-nr { background: var(--ok-soft); color: var(--ok); }
+  .op-tr-stap.nu .op-tr-nr { background: var(--accent); color: #fff; }
+  @media (max-width: 720px) { .op-tr { grid-template-columns: 1fr 1fr; } }
   .avatar { display: inline-grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; font-size: 11px; font-weight: 700; color: #fff; letter-spacing: .02em; flex: none; }
   .avatars { display: inline-flex; gap: 4px; align-items: center; }
   .who-cell { display: inline-flex; align-items: center; gap: 8px; }
@@ -1011,37 +1020,37 @@
 <div class="toast" id="toast" role="status"></div>
 <div class="loader" id="loader" aria-live="polite"><div class="logo"><i class="base"></i><i class="fill" id="loaderFill"></i></div><div class="pct" id="loaderPct">0%</div><div class="msg" id="loaderMsg">Even geduld…</div></div>
 <script src="vendor/supabase-2.45.4.js"></script>
-<script src="config.js?v=1.86.0"></script>
-<script src="postcodes.js?v=1.86.0"></script>
+<script src="config.js?v=1.87.0"></script>
+<script src="postcodes.js?v=1.87.0"></script>
 <!-- 1.72: modules.js laadt deze onderdelen pas wanneer je ze opent (en anders kort na het opstarten):
      tekenmodule (tabblad Plannen): vendor/dxf-parser.js, symbolen.js, tekenen.js + plan2cad.js — niet verwijderen
      renders: renders.js · Excel: jszip, meetstaat-export.js, meetstaat-import.js -->
-<script src="modules.js?v=1.86.0"></script>
-<script src="agenda.js?v=1.86.0"></script>
-<script src="afspraken.js?v=1.86.0"></script>
-<script src="kp-beheer.js?v=1.86.0"></script>
-<script src="pv-beheer.js?v=1.86.0"></script>
-<script src="af-beheer.js?v=1.86.0"></script>
-<script src="deb-beheer.js?v=1.86.0"></script>
-<script src="yuki-beheer.js?v=1.86.0"></script>
-<script src="wacht.js?v=1.86.0"></script>
-<script src="navigatie.js?v=1.86.0"></script>
-<script src="mijnwerk.js?v=1.86.0"></script>
-<script src="uren-week.js?v=1.86.0"></script>
-<script src="fin-planning.js?v=1.86.0"></script>
-<script src="vergaderingen.js?v=1.86.0"></script>
-<script src="todo.js?v=1.86.0"></script>
-<script src="ontwerp.js?v=1.86.0"></script>
+<script src="modules.js?v=1.87.0"></script>
+<script src="agenda.js?v=1.87.0"></script>
+<script src="afspraken.js?v=1.87.0"></script>
+<script src="kp-beheer.js?v=1.87.0"></script>
+<script src="pv-beheer.js?v=1.87.0"></script>
+<script src="af-beheer.js?v=1.87.0"></script>
+<script src="deb-beheer.js?v=1.87.0"></script>
+<script src="yuki-beheer.js?v=1.87.0"></script>
+<script src="wacht.js?v=1.87.0"></script>
+<script src="navigatie.js?v=1.87.0"></script>
+<script src="mijnwerk.js?v=1.87.0"></script>
+<script src="uren-week.js?v=1.87.0"></script>
+<script src="fin-planning.js?v=1.87.0"></script>
+<script src="vergaderingen.js?v=1.87.0"></script>
+<script src="todo.js?v=1.87.0"></script>
+<script src="ontwerp.js?v=1.87.0"></script>
 <!-- 1.72: app.js opgesplitst — deze drie horen erbij en laden vóór app.js -->
-<script src="meetstaat.js?v=1.86.0"></script>
-<script src="werf.js?v=1.86.0"></script>
-<script src="facturatie.js?v=1.86.0"></script>
-<script src="productie.js?v=1.86.0"></script>
-<script src="oplevering.js?v=1.86.0"></script>
-<script src="naservice-weergave.js?v=1.86.0"></script>
-<script src="naservice.js?v=1.86.0"></script>
-<script src="info-weergave.js?v=1.86.0"></script>
-<script src="arbeiders.js?v=1.86.0"></script>
-<script src="app.js?v=1.86.0"></script>
+<script src="meetstaat.js?v=1.87.0"></script>
+<script src="werf.js?v=1.87.0"></script>
+<script src="facturatie.js?v=1.87.0"></script>
+<script src="productie.js?v=1.87.0"></script>
+<script src="oplevering.js?v=1.87.0"></script>
+<script src="naservice-weergave.js?v=1.87.0"></script>
+<script src="naservice.js?v=1.87.0"></script>
+<script src="info-weergave.js?v=1.87.0"></script>
+<script src="arbeiders.js?v=1.87.0"></script>
+<script src="app.js?v=1.87.0"></script>
 </body>
 </html>

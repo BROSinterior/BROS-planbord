@@ -5,7 +5,7 @@
   Planbord: knop Betalingen… met de stand, betaling toevoegen en verwijderen, label Deels betaald, Facturen › Klanten,
             KPI en klantoverzicht, financiële planning met de echte betaaldatum
   klantenportaal: Deels betaald met de betalingen, Betalen en de QR-code over de rest, overzicht"""
-import os, sys, json; sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "lib")); from h import *
+import re, os, sys, json; sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "lib")); from h import *
 import gw
 herstel("basis")
 R = {}
@@ -19,7 +19,7 @@ def pgfout(sql, args=()):
     except psycopg.Error as e: return e.diag.message_primary or str(e)
 
 # ====================== databank ======================
-ok("script 075: schemaversie 75 en opnieuw uitvoerbaar", pg("select (value->>'versie_schema')::int from instellingen where key='app'")[0] >= 75 and "1|1|75" in psql_file(REPO + "/sql/075_deelbetalingen.sql").stdout)
+ok("script 075: schemaversie 75 en opnieuw uitvoerbaar", pg("select (value->>'versie_schema')::int from instellingen where key='app'")[0] >= 75 and re.search(r"1\|1\|7[5-9]", psql_file(REPO + "/sql/075_deelbetalingen.sql").stdout))
 ok("een medewerker kan geen betaling registreren, wel lezen", fout(M, "insert into vordering_betalingen (vordering_id, project_id, bedrag) values (%s,%s,100)", (V1, P)) is not None and als(M, "select count(*) from vordering_betalingen")[0] == 0)
 e = fout(B, "insert into vordering_betalingen (vordering_id, project_id, datum, bedrag) values (%s,%s,'2026-11-10',1400)", (V1, P))
 ok("meer dan het openstaande bedrag → geweigerd (met het open bedrag)", e and "1335,60" in e, e)

@@ -31,7 +31,7 @@ function vNaservice(p) {
   if (!o) return `<div class="panel ns-start"><div class="panel-head"><div><h3>Naservice</h3><div class="muted" style="font-size:12px;margin-top:2px">Alles wat na de voorlopige oplevering gemeld wordt, volg je hier op: met foto's, wie wat deed en wanneer.</div></div></div>
     <div class="panel-body" style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:22px;align-items:start">
       <div><p style="margin:0 0 10px;font-size:15px"><b>Is dit project voorlopig opgeleverd?</b> Vink het aan: vanaf dan</p>
-        <ul style="margin:0;padding-left:18px;font-size:14px;line-height:1.7"><li>kan de klant problemen melden in zijn portaal (met foto's),</li><li>registreer jij wat per mail of telefoon binnenkomt,</li><li>loopt de termijn tot de <b>definitieve oplevering</b> — die gebeurt automatisch, met een proces-verbaal; wat dan nog openstaat, komt erin als voorbehoud.</li></ul></div>
+        <ul style="margin:0;padding-left:18px;font-size:14px;line-height:1.7"><li>kan de klant problemen melden in zijn portaal (met foto's),</li><li>registreer jij wat per mail of telefoon binnenkomt,</li><li>loopt de termijn tot de <b>definitieve oplevering</b> — die gebeurt stilzwijgend, met een proces-verbaal in het klantenportaal. Staat er dan nog iets open, dan beslis jij.</li><li>gaat de projectstatus naar <b>Voorlopig opgeleverd</b> en krijgen de aannemers een melding.</li></ul><p class="muted" style="font-size:12px;margin:10px 0 0">Gebruik je de module Oplevering (tabblad Werf › Oplevering), dan gebeurt dit vanzelf bij het ondertekenen van het PV.</p></div>
       <div style="border:1px solid var(--line);border-radius:14px;padding:16px">${nsOpleverVelden(p)}<div style="margin-top:12px"><button class="btn primary" type="button" data-ns="voorlopig" data-pid="${p.id}">Voorlopig opgeleverd</button></div></div>
     </div></div>`;
   const ps = nsPunten(p.id); const evs = nsEvs(x => x.project_id === p.id);
@@ -39,7 +39,13 @@ function vNaservice(p) {
   const teb = ps.filter(n => n.status === "ontvangen"), beh = ps.filter(n => n.status === "aanvaard" || n.status === "ingepland"), opg = ps.filter(n => n.status === "opgelost"), af = ps.filter(n => n.status === "afgesloten" || n.status === "geweigerd");
   const doorloop = ps.filter(n => n.status === "afgesloten"); const gem = doorloop.length ? Math.round(doorloop.reduce((s, n) => s + NSW.leeftijd(n), 0) / doorloop.length) : null;
   const pv = p.definitief_pv_document && S.documenten[p.definitief_pv_document];
-  return `${NSW.balk(p, ps, { attr: (n) => `data-ns="punt" data-id="${n.id}"` })}
+  // 1.87 (script 076): termijn verstreken met open punten → BROS beslist; tevredenheid van de klant
+  const wacht = p.definitief_wacht_op && !p.definitief_opgeleverd_op ? `<div class="notice" style="margin-bottom:14px;border-color:var(--warn);background:var(--warn-soft)"><div><b>De termijn is verstreken, maar er staan nog punten open</b><div style="font-size:13px">Het Planbord levert daarom niet automatisch definitief op. Lever definitief op met de open punten als voorbehoud (stil voor de klant: het pv komt in zijn portaal), of verleng de termijn.</div></div>${isBeheer() ? `<div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn sm primary" type="button" data-ns="definitief" data-pid="${p.id}">Definitief opleveren…</button><button class="btn sm" type="button" data-ns="oplevering" data-pid="${p.id}">Termijn verlengen</button></div>` : ""}</div>` : "";
+  const tv = Object.values(S.klant_tevredenheid || {}).filter(t => t.project_id === p.id);
+  const ster = (n) => n ? `<span title="${n}/5" style="color:var(--warn);letter-spacing:1px">${"★".repeat(n)}${"☆".repeat(5 - n)}</span>` : "—";
+  const tevr = tv.length ? `<div class="panel" style="margin-top:18px"><div class="panel-head"><div><h3>Tevredenheid van de klant</h3><div class="muted" style="font-size:12px;margin-top:2px">Ingevuld in het klantenportaal nadat alle opleverpunten afgewerkt waren.</div></div></div>
+      <div class="tw"><table class="t"><thead><tr><th>Wie</th><th>Algemeen</th><th>Communicatie</th><th>Afwerking</th><th>Opmerking</th><th>Review</th></tr></thead><tbody>${tv.map(t => `<tr><td>${esc(t.naam || "Klant")}<small class="muted" style="display:block">${esc(fmtLong(String(t.created_at).slice(0, 10)))}</small></td><td>${ster(t.totaal)}</td><td>${ster(t.communicatie)}</td><td>${ster(t.afwerking)}</td><td style="font-size:13px;max-width:320px">${esc(t.opmerking || "")}</td><td>${t.review_klik ? "✓ doorgeklikt" : "—"}</td></tr>`).join("")}</tbody></table></div></div>` : "";
+  return `${wacht}${NSW.balk(p, ps, { attr: (n) => `data-ns="punt" data-id="${n.id}"` })}
     <div class="ns-tellers">
       <div class="ns-teller"><b style="color:var(--warn)">${teb.length}</b><span>te beoordelen</span></div>
       <div class="ns-teller"><b style="color:var(--accent)">${beh.length}</b><span>in behandeling</span></div>
@@ -54,7 +60,7 @@ function vNaservice(p) {
     <div class="ns-bord">${kol("Te beoordelen", teb, "Niets nieuw.")}${kol("In behandeling", beh, "Niets in behandeling.")}${kol("Opgelost — nakijken", opg, "Niets na te kijken.")}${kol("Afgesloten", af.slice(0, S.nsAlleAf ? 999 : 6), "Nog niets afgesloten.")}</div>
     ${af.length > 6 && !S.nsAlleAf ? `<p style="text-align:right;margin:6px 0 0"><button class="btn sm ghost" type="button" data-ns="alle-af">Alle ${af.length} afgesloten punten tonen</button></p>` : ""}
     <div class="panel" style="margin-top:18px"><div class="panel-head"><div><h3>Historiek van de oplevering</h3><div class="muted" style="font-size:12px;margin-top:2px">Voorlopige en definitieve oplevering en wijzigingen aan de termijn. De historiek per punt zie je in het punt zelf.</div></div></div>
-      <div class="panel-body">${NSW.tijdlijn(evs.filter(x => !x.punt_id), { intern: true, leeg: "Nog niets." })}</div></div>`;
+      <div class="panel-body">${NSW.tijdlijn(evs.filter(x => !x.punt_id), { intern: true, leeg: "Nog niets." })}</div></div>${tevr}`;
 }
 function nsKaart(n) {
   const [, c] = NSW.STATUS[n.status] || ["", "ontv"]; const d = NSW.leeftijd(n); const f = (n.fotos || [])[0];
@@ -94,7 +100,7 @@ function nsDefinitiefForm(pid) {
     <div class="field"><label>Gepland</label><div style="padding:8px 0">${esc(NSW.fmt(o.gepland))} (na ${o.termijn} maanden)</div></div>
     <div class="field span2"><label for="ns_dopm">Opmerking (op het proces-verbaal)</label><textarea id="ns_dopm" rows="2" placeholder="bv. Definitieve oplevering samen met de klant overlopen op de werf."></textarea></div>
     <div class="field span2"><p style="margin:0;font-size:13px">${open.length ? `<b>${open.length} ${open.length === 1 ? "punt staat" : "punten staan"} nog open</b> — ${open.length === 1 ? "dat komt" : "die komen"} als voorbehoud op het proces-verbaal: ${open.map(n => esc(NSW.nr(n) + " " + n.titel)).join(", ")}.` : "Er staan geen punten meer open."}</p>
-      <p class="muted" style="margin:8px 0 0;font-size:12px">Het Planbord maakt het proces-verbaal (pdf) in Documenten/Oplevering, deelt het met de klant en mailt het. ${o.dagenTot > 0 ? `<b>Let op:</b> de afgesproken termijn loopt nog ${o.dagenTot} dagen; doe dit enkel als de klant ermee akkoord gaat.` : ""}</p></div></div>`, {
+      <p class="muted" style="margin:8px 0 0;font-size:12px">Het Planbord maakt het proces-verbaal (pdf) in Documenten/Oplevering en deelt het met de klant in zijn portaal. ${o.dagenTot > 0 ? "Omdat de termijn nog loopt, krijgt de klant het ook per mail." : "Na de termijn gebeurt dit stilzwijgend: de klant krijgt geen mail."} De aannemers krijgen een melding. ${o.dagenTot > 0 ? `<b>Let op:</b> de afgesproken termijn loopt nog ${o.dagenTot} dagen; doe dit enkel als de klant ermee akkoord gaat.` : ""}</p></div></div>`, {
     saveLabel: "Definitief opleveren", wide: true,
     onSave: async () => {
       const df = $("#ns_df").value; if (!df) { toast("Kies een datum."); return false; }
