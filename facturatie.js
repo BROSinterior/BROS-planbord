@@ -649,7 +649,8 @@ function vFacturatie(p) {
   const gefact = vs.filter(vordLocked).reduce((s, v) => s + vordBedrag(v, calcs[v.id]), 0);
   const betaald = vs.filter(v => v.status === "betaald").reduce((s, v) => s + vordBedrag(v, calcs[v.id]), 0);
   const open = vs.filter(v => !vordLocked(v)).reduce((s, v) => s + calcs[v.id].excl, 0);
-  const kpi = `<div class="rend">
+  // 1.85: melding over de inhouding van een oplevering (oplevering.js)
+  const kpi = (typeof opFactuurMelding === "function" ? opFactuurMelding(p) : "") + `<div class="rend">
     <div class="panel"><div class="k">Contract excl. btw</div><div class="v">${eur2(contract)}</div></div>
     <div class="panel"><div class="k">Meer-/minwerk</div><div class="v ${meerwerk < 0 ? "neg" : ""}">${meerwerk ? eur2(meerwerk) : "—"}</div></div>
     <div class="panel"><div class="k">Gefactureerd excl. btw</div><div class="v">${eur2(gefact)}</div><div class="muted" style="font-size:12px">${contract + meerwerk ? nl(gefact / (contract + meerwerk) * 100, 0) : 0} % · betaald ${eur2(betaald)}</div></div>

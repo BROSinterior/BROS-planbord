@@ -412,6 +412,7 @@ function vBezoek() {
 /* ---------- acties ---------- */
 async function setStatus(id, s, extra = {}, fotos = []) {
   const v = allVs().find(x => x.id === id); if (!v) return;
+  if (s === "opgelost" && isAan() && v.opleverpunt && !fotos.length) { toast("Een opleverpunt meld je klaar met een foto: kies 'Opgelost — met bewijsfoto'."); return; }   // 1.85 (script 074)
   const patch = { status: s, ...extra };
   if (s === "opgelost") { patch.opgelost_op = new Date().toISOString(); patch.opgelost_door = S.me?.id || null; }
   if (s === "open") { patch.opgelost_op = null; patch.opgelost_door = null; }

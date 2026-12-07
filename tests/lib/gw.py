@@ -67,6 +67,17 @@ class H(http.server.BaseHTTPRequestHandler):
             if a == "put":   # 1.76: bestand bewaren in de projectmap (de pdf blijft in DRIVE_LOG)
                 fid = "drv-" + uuid.uuid4().hex[:12]
                 return self._json(200, {"ok": True, "file": {"id": fid, "name": b.get("name"), "path": b.get("subpath"), "url": "https://drive.google.com/file/d/" + fid, "size": len(b.get("base64") or "") * 3 // 4}})
+            if a == "opleveringmail":   # 1.85: zoals het Drive-script — document: naar de klant(en) met e-mail + gemaild_op; punten: aannemers met open punten
+                with psycopg.connect(DSN) as c:
+                    if b.get("soort") == "document":
+                        rs = c.execute("select k.email from oplevering_documenten d join project_contacten pc on pc.project_id = d.project_id and pc.rol in ('bouwheer','contactpersoon') join contacten k on k.id = pc.contact_id where d.id = %s and k.email <> '' order by k.email", (b.get("id"),)).fetchall()
+                        naar = [r[0] for r in rs]
+                        if naar: c.execute("update oplevering_documenten set gemaild_op = now(), gemaild_naar = %s where id = %s", (naar, b.get("id"))); c.commit()
+                        return self._json(200, {"ok": True, "naar": naar})
+                    if b.get("soort") == "punten":
+                        rs = c.execute("select distinct k.email from vaststellingen v join contacten k on k.id = v.contact_id where v.oplevering_id = %s and v.status = 'open' and k.email <> '' order by 1", (b.get("id"),)).fetchall()
+                        return self._json(200, {"ok": True, "naar": [r[0] for r in rs]})
+                return self._json(200, {"ok": True, "naar": []})
             if a == "mwmail":   # 1.76: zoals het Drive-script: wie nog niet gemeld werd en een e-mailadres heeft
                 with psycopg.connect(DSN) as c:
                     rs = c.execute("update goedkeuring_aannemers a set gemeld_op = now() from contacten k where k.id = a.contact_id and a.goedkeuring_id = %s and a.gemeld_op is null and k.email <> '' returning k.email", (b.get("id"),)).fetchall(); c.commit()

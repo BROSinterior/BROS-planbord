@@ -2,6 +2,43 @@
 
 De nieuwste versie staat bovenaan. (Vanaf 1.48 houdt `version.json` enkel de laatste versie bij; het Planbord vraagt dat bestand elke 5 minuten op.)
 
+## 1.85.0 — 2026-12-07 (databasescript 074, nieuw drive/Code.gs online zetten, pushen)
+
+**Oplevering.** Nieuw tabblad **Werf › Oplevering** bij elk project, met één of meer opleveringen (volledig project of een deel).
+- **Rondgang op de iPad:**
+  - *Punt toevoegen*: ruimte (blijft onthouden), foto, wat er moet gebeuren, en meteen het volgende punt;
+  - uitvoerder, streefdatum en de plaats op het grondplan van de verdieping kunnen meteen of later;
+  - elk punt staat eerst veilig op het toestel en wordt verstuurd zodra er verbinding is. Een balk toont altijd de toestand (opgeslagen, offline, fout). Een foto telt pas als opgeslagen als ze op de server staat.
+- **Besluit:** voorlopig opgeleverd zonder opmerkingen, met opmerkingen, of uitgesteld (met reden en nieuwe datum). Uitstel zet het project nooit op opgeleverd; *Nieuwe oplevering (vervolg)* verwijst naar het uitstel.
+- **Betalingsafspraak (optioneel):** saldo incl. btw (voorstel uit de facturatie), inhouding gekoppeld aan punten, vervaldag van het directe deel en afspraak voor de rest. Een waarschuwing als de inhouding hoger is dan 10 % van het saldo. De aannemers zien dit nooit.
+- **Ondertekenen:** samenvatting op het scherm. De klant tekent op het scherm, keurt later goed in het klantenportaal, of weigert (met reden). BROS tekent altijd. Vastgelegd: naam, hoedanigheid, datum, tijdstip van de server, login, IP-adres en browser.
+- **Vast PV:** een pdf in BROS-huisstijl met de punten, foto's, plannen met pins, de betalingsparagraaf (enkel bij een afspraak), de handtekeningen en een documentcode op elke pagina.
+  - Bewaard met zijn SHA-256 in de private opslag `opleveringen` en in de Drive-map `Oplevering`, en meteen per mail naar de klant.
+  - Het PV en zijn punten liggen daarna vast: enkel uitvoerder, streefdatum en opvolging wijzigen nog. Nagekomen punten komen in een gedateerde **aanvulling**.
+- **Opvolging:** Open → In uitvoering → Klaar gemeld (aannemer, altijd met foto) → Afgewerkt, of **teruggezet** met een opmerking voor de uitvoerder.
+  - Per project: open punten, wie aan zet is, verstreken streefdata.
+  - Een **logboek** houdt bij wie wat wanneer deed; het kan niet gewijzigd worden.
+  - De opleverpunten zijn gewone werfpunten: ze krijgen een taak, staan op de plannen en in het aannemersportaal.
+- **Bevestiging:** als alle punten afgewerkt zijn, een gedateerde bevestiging die verwijst naar het PV (documentcode en SHA-256), met de vrijgave van de inhouding volgens de oorspronkelijke afspraak. Er komt een taak om de inhouding te factureren (niets gebeurt automatisch) en een melding in Facturatie.
+- **Naservice:** een ondertekende oplevering van het volledige project (niet uitgesteld, niet geweigerd) vult de datum van de voorlopige oplevering in; de termijn tot de definitieve oplevering start.
+- **Klantenportaal:** tabblad *Oplevering* met de documenten en hun controlecode, de knop *Ik heb dit ontvangen*, goedkeuren op afstand, de betalingsafspraak en de stand van elk punt.
+- **Aannemersportaal en werfmodus:** het label *oplevering*, de knop *Ik ben ermee bezig*, klaar melden enkel met een foto.
+- **Teksten:** de vaste teksten van het PV zijn aan te passen (knop *Teksten*, enkel beheer). Ze worden bij het ondertekenen mee vastgelegd. Laat ze nakijken door de advocaat van BROS.
+- **Drive-script:** nieuwe actie `opleveringmail`:
+  - document met de gecontroleerde pdf in bijlage;
+  - punten per aannemer, zonder bedragen;
+  - bevestiging na een goedkeuring op afstand;
+  - één herinnering voor een document waarvan de ontvangst na 7 dagen niet bevestigd is.
+
+  De nieuwe tabellen zitten in de back-up. Elke projectmap (en het sjabloon) heeft een map `Oplevering`.
+- **Script 074:**
+  - tabellen `opleveringen`, `oplevering_documenten` (niet te wijzigen of te verwijderen) en `oplevering_log`;
+  - nieuwe kolommen bij de werfpunten (`oplevering_id`, `opl_nr`, `aanvulling`, `gestart_op`, `teruggezet`);
+  - functies om te ondertekenen, op afstand goed te keuren, de ontvangst te bevestigen, af te sluiten of terug te zetten en te bevestigen;
+  - views voor klant en aannemer;
+  - private opslag `opleveringen`.
+- **Tests:** `tests/t85.py` (de zes scenario's van de opdracht, offline rondgang, aanvulling, logboek, rechten) en `tests/t85_gs.js` (mails).
+
 ## 1.84.1 — 2026-12-04 (enkel nieuw drive/Code.gs online zetten; de versie van het Planbord blijft 1.84.0)
 
 **Geen valse mail "Planbord: opslag bijna vol" meer.** De wekelijkse bewaking (`gezondheid`) vergeleek het gebruik nog met de limieten van het gratis Supabase-plan: 500 MB databank en 1 GB opslag. BROS heeft het Pro-plan met 8 GB databank en 100 GB bestandsopslag. Die limieten gelden nu standaard; 1.039 MB opslag is dus 1 % en geen 102 %.

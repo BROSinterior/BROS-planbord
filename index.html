@@ -988,6 +988,20 @@
   .fin-onder { display: grid; grid-template-columns: 1fr; gap: 16px; align-items: start; }
   .fin-vk select.inline { min-width: 118px; } .fin-vk input[data-fvk="omschrijving"] { min-width: 130px; }
   @media (max-width: 980px) { .fin-twee { grid-template-columns: 1fr; } }
+  /* 1.85: oplevering (oplevering.js) */
+  .op-sync { margin: 0 16px 4px; padding: 8px 12px; border-radius: 8px; font-size: 13px; border: 1px solid var(--line); }
+  .op-sync.ok { color: var(--ok); background: var(--ok-soft, transparent); border-color: transparent; }
+  .op-sync.off, .op-sync.bezig { color: var(--warn); background: var(--warn-soft); border-color: var(--warn); }
+  .op-sync.fout { color: var(--crit); border-color: var(--crit); }
+  .op-keuze { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; cursor: pointer; }
+  .op-keuze.on { border-color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); }
+  .op-keuze input { margin-top: 3px; }
+  .op-fst { position: absolute; right: -3px; bottom: -3px; min-width: 16px; height: 16px; border-radius: 8px; font-size: 11px; line-height: 16px; text-align: center; color: #fff; background: var(--warn); }
+  .op-fst.mislukt { background: var(--crit); } .op-fst.opgeslagen { background: var(--ok); }
+  .op-pad { width: 100%; height: 150px; border: 1px dashed var(--line); border-radius: 10px; background: #fff; touch-action: none; display: block; }
+  .op-sam { border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; background: var(--surface-2); }
+  .op-sam-kop { display: flex; flex-direction: column; gap: 2px; }
+  tr.sel > td { background: var(--accent-soft); }
 </style>
 </head>
 <body>
@@ -996,36 +1010,37 @@
 <div class="toast" id="toast" role="status"></div>
 <div class="loader" id="loader" aria-live="polite"><div class="logo"><i class="base"></i><i class="fill" id="loaderFill"></i></div><div class="pct" id="loaderPct">0%</div><div class="msg" id="loaderMsg">Even geduld…</div></div>
 <script src="vendor/supabase-2.45.4.js"></script>
-<script src="config.js?v=1.84.0"></script>
-<script src="postcodes.js?v=1.84.0"></script>
+<script src="config.js?v=1.85.0"></script>
+<script src="postcodes.js?v=1.85.0"></script>
 <!-- 1.72: modules.js laadt deze onderdelen pas wanneer je ze opent (en anders kort na het opstarten):
      tekenmodule (tabblad Plannen): vendor/dxf-parser.js, symbolen.js, tekenen.js + plan2cad.js — niet verwijderen
      renders: renders.js · Excel: jszip, meetstaat-export.js, meetstaat-import.js -->
-<script src="modules.js?v=1.84.0"></script>
-<script src="agenda.js?v=1.84.0"></script>
-<script src="afspraken.js?v=1.84.0"></script>
-<script src="kp-beheer.js?v=1.84.0"></script>
-<script src="pv-beheer.js?v=1.84.0"></script>
-<script src="af-beheer.js?v=1.84.0"></script>
-<script src="deb-beheer.js?v=1.84.0"></script>
-<script src="yuki-beheer.js?v=1.84.0"></script>
-<script src="wacht.js?v=1.84.0"></script>
-<script src="navigatie.js?v=1.84.0"></script>
-<script src="mijnwerk.js?v=1.84.0"></script>
-<script src="uren-week.js?v=1.84.0"></script>
-<script src="fin-planning.js?v=1.84.0"></script>
-<script src="vergaderingen.js?v=1.84.0"></script>
-<script src="todo.js?v=1.84.0"></script>
-<script src="ontwerp.js?v=1.84.0"></script>
+<script src="modules.js?v=1.85.0"></script>
+<script src="agenda.js?v=1.85.0"></script>
+<script src="afspraken.js?v=1.85.0"></script>
+<script src="kp-beheer.js?v=1.85.0"></script>
+<script src="pv-beheer.js?v=1.85.0"></script>
+<script src="af-beheer.js?v=1.85.0"></script>
+<script src="deb-beheer.js?v=1.85.0"></script>
+<script src="yuki-beheer.js?v=1.85.0"></script>
+<script src="wacht.js?v=1.85.0"></script>
+<script src="navigatie.js?v=1.85.0"></script>
+<script src="mijnwerk.js?v=1.85.0"></script>
+<script src="uren-week.js?v=1.85.0"></script>
+<script src="fin-planning.js?v=1.85.0"></script>
+<script src="vergaderingen.js?v=1.85.0"></script>
+<script src="todo.js?v=1.85.0"></script>
+<script src="ontwerp.js?v=1.85.0"></script>
 <!-- 1.72: app.js opgesplitst — deze drie horen erbij en laden vóór app.js -->
-<script src="meetstaat.js?v=1.84.0"></script>
-<script src="werf.js?v=1.84.0"></script>
-<script src="facturatie.js?v=1.84.0"></script>
-<script src="productie.js?v=1.84.0"></script>
-<script src="naservice-weergave.js?v=1.84.0"></script>
-<script src="naservice.js?v=1.84.0"></script>
-<script src="info-weergave.js?v=1.84.0"></script>
-<script src="arbeiders.js?v=1.84.0"></script>
-<script src="app.js?v=1.84.0"></script>
+<script src="meetstaat.js?v=1.85.0"></script>
+<script src="werf.js?v=1.85.0"></script>
+<script src="facturatie.js?v=1.85.0"></script>
+<script src="productie.js?v=1.85.0"></script>
+<script src="oplevering.js?v=1.85.0"></script>
+<script src="naservice-weergave.js?v=1.85.0"></script>
+<script src="naservice.js?v=1.85.0"></script>
+<script src="info-weergave.js?v=1.85.0"></script>
+<script src="arbeiders.js?v=1.85.0"></script>
+<script src="app.js?v=1.85.0"></script>
 </body>
 </html>

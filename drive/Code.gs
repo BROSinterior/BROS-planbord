@@ -40,6 +40,7 @@ function doPost(e) {
     if (body.action === "gkmail") return json(goedkeuringMail(body));
     if (body.action === "mwmail") return json(meerwerkMail(body));   // 1.84: ook een goedgekeurde productietekening (zelfde weg naar de aannemer)
     if (body.action === "productiemail") return json(productieMail(body));   // 1.84 (script 073): productietekeningen voorgelegd / goedgekeurd / geannuleerd
+    if (body.action === "opleveringmail") return json(opleveringMail(body));   // 1.85 (script 074): PV/aanvulling/bevestiging naar de klant, punten per aannemer, akkoord op afstand
     if (body.action === "naservicemail") return json(naserviceMail(body));   // 1.77: naservice — meteen mailen na een melding/reactie in een portaal
     if (body.action === "oplevering") return json(opleveringActie(body));    // 1.77: pv van de definitieve oplevering (beheer)   // 1.76: goedgekeurd meer-/minderwerk → pdf-bevestiging aan de aannemer(s) // portaal (klant beslist) én Planbord: identiteit en rol via het meegestuurde login-token
     if (body.action === "voorstelmail") return json(voorstelMailAannemer(body)); // aannemersportaal: melding van een vraag/opmerking (token-gecontroleerd, aannemer)
@@ -683,6 +684,144 @@ function productieMail(body) {
     });
   });
   return { ok: true, naar: naar };
+}
+/* =====================================================================
+   1.85 (script 074) — oplevering: mails
+   - soort "document" (team): de pdf van een document van de oplevering (PV, PV van uitstel, aanvulling, bevestiging) gaat in
+     bijlage naar de klant (bouwheer en contactpersonen met een e-mailadres), met de controlecode (SHA-256) en de weg naar het
+     portaal om de ontvangst te bevestigen. De bijlage is exact het bewaarde bestand: de SHA-256 wordt vóór het versturen
+     nagerekend. Wacht het PV op een goedkeuring op afstand, dan vraagt de mail om het in het portaal goed te keuren.
+   - soort "punten" (team): elke aannemer met open punten krijgt enkel zijn eigen punten (geen PV, geen bedragen).
+   - soort "akkoord" (klant, na zijn goedkeuring op afstand): melding aan de projectleider en een bevestiging aan de klant.
+   - opleveringHerinneringen (onderhoud, hoogstens één keer per dag): een document dat 7 dagen na de mail nog niet als
+     ontvangen bevestigd is, krijgt één herinnering.
+   ===================================================================== */
+const OPL_DOC = { pv: "Proces-verbaal van voorlopige oplevering", uitstel: "Proces-verbaal van uitstel van de oplevering", aanvulling: "Aanvulling", bevestiging: "Bevestiging van de afwerking van de opleverpunten" };
+function oplDocNaam(d, o) { return (d.soort === "aanvulling" ? "Aanvulling " + d.nr + " bij het proces-verbaal" : OPL_DOC[d.soort] || "Document") + (o ? " O" + o.nr : ""); }
+function oplHex(bytes) { return Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, bytes).map(b => ("0" + ((b + 256) % 256).toString(16)).slice(-2)).join(""); }
+/** de bewaarde pdf (Drive-kopie, anders de private opslag), enkel als de vingerafdruk klopt */
+function oplDocBlob(d, o) {
+  let blob = null;
+  if (d.drive_id) { try { blob = DriveApp.getFileById(d.drive_id).getBlob(); } catch (e) { blob = null; } }
+  if (!blob || oplHex(blob.getBytes()) !== d.sha256) {
+    const headers = { apikey: PORTAAL.SERVICE_KEY }; if (PORTAAL.SERVICE_KEY.indexOf("sb_") !== 0) headers.Authorization = "Bearer " + PORTAAL.SERVICE_KEY;
+    const r = UrlFetchApp.fetch(YUKI.PLANBORD_URL + "/storage/v1/object/opleveringen/" + String(d.pad).split("/").map(encodeURIComponent).join("/"), { headers: headers, muteHttpExceptions: true });
+    if (r.getResponseCode() !== 200) throw new Error("De pdf staat niet in de opslag (" + r.getResponseCode() + ").");
+    blob = r.getBlob();
+  }
+  if (oplHex(blob.getBytes()) !== d.sha256) throw new Error("De bewaarde pdf komt niet overeen met zijn vingerafdruk: niet verstuurd.");
+  return blob.setContentType("application/pdf").setName(oplDocNaam(d, o).replace(/[\\/:*?"<>|]/g, "-") + ".pdf");
+}
+function oplKlanten(pid) {
+  const pcs = pbAdmin("/rest/v1/project_contacten?project_id=eq." + pid + "&rol=in.(bouwheer,contactpersoon)&select=contact_id", "get") || [];
+  return pcs.length ? pbIn("/rest/v1/contacten?", "id", pcs.map(x => x.contact_id), "&actief=eq.true&select=id,naam,contactpersoon,email,user_id").filter(c => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(String(c.email || "").trim())) : [];
+}
+function opleveringMail(body) {
+  const wie = callerAny(body.token); const soort = String(body.soort || ""); const id = uuid(body.id);
+  const team = wie.role === "beheer" || wie.role === "medewerker";
+  const wrap = (inner) => "<div style=\"font-family:Helvetica,Arial,sans-serif;font-size:15px;line-height:1.5;color:#1B1E1C;max-width:640px\">" + inner + "</div>";
+  const knop = (url, t) => "<p style=\"margin:24px 0\"><a href=\"" + url + "\" style=\"background:#1B1E1C;color:#fff;text-decoration:none;padding:12px 20px;border-radius:8px;font-weight:600;display:inline-block\">" + t + "</a></p>";
+  const datum = (x) => x ? String(x).slice(0, 10).split("-").reverse().join("/") : "";
+  const wanneer = (x) => x ? new Date(x).toLocaleString("nl-BE", { timeZone: "Europe/Brussels" }) : "";
+  const projVan = (pid) => (pbAdmin("/rest/v1/projecten?id=eq." + pid + "&select=id,nummer,klant,naam,adres,postcode,gemeente,lead", "get") || [])[0] || {};
+  const werf = (p) => [p.adres, [p.postcode, p.gemeente].filter(Boolean).join(" ")].filter(Boolean).join(", ") || (p.klant || "");
+  if (soort === "document") {
+    if (!team) return { ok: false, error: "Geen toegang." };
+    const d = (pbAdmin("/rest/v1/oplevering_documenten?id=eq." + id + "&select=*", "get") || [])[0]; if (!d) return { ok: false, error: "Document niet gevonden." };
+    const o = (pbAdmin("/rest/v1/opleveringen?id=eq." + d.oplevering_id + "&select=id,nr,datum,besluit,status,omvang,nieuwe_datum,klant_teken", "get") || [])[0] || {};
+    if (!quotum("opld:" + id, 3, 3600)) return { ok: false, error: "Dit document werd net al verstuurd. Probeer het later opnieuw." };
+    const p = projVan(d.project_id); const klanten = oplKlanten(d.project_id);
+    if (!klanten.length) return { ok: true, naar: [], waarschuwing: "geen e-mailadres bij de klant (Dossier › Contacten)" };
+    const blob = oplDocBlob(d, o); const naam = oplDocNaam(d, o);
+    const terGoedkeuring = o.status === "ter_ondertekening" && (d.soort === "pv" || d.soort === "uitstel");
+    const geweigerd = o.klant_teken && o.klant_teken.wijze === "geweigerd";
+    const uitleg = terGoedkeuring ? "BROS heeft het proces-verbaal getekend. Lees het na en keur het goed in je klantenportaal (tabblad Oplevering) met je naam. Tot dan is de oplevering niet afgerond."
+      : geweigerd && (d.soort === "pv" || d.soort === "uitstel") ? "Je tekende het proces-verbaal niet. Hierbij bezorgen we het je zoals het door BROS opgemaakt en getekend werd."
+      : d.soort === "pv" ? (o.besluit === "met" ? "De punten in het proces-verbaal worden hersteld binnen de vermelde termijn. De stand van elk punt volg je in je klantenportaal." : "De werken zijn voorlopig opgeleverd zonder opmerkingen.")
+      : d.soort === "uitstel" ? "De oplevering is uitgesteld" + (o.nieuwe_datum ? " tot " + datum(o.nieuwe_datum) : "") + "."
+      : d.soort === "aanvulling" ? "Deze aanvulling bevat punten die na de oplevering vastgesteld werden. Ze worden opgevolgd zoals de andere punten; het proces-verbaal zelf blijft ongewijzigd."
+      : "Alle punten van de oplevering zijn afgewerkt.";
+    const naar = [];
+    klanten.forEach(c => {
+      if (!mailRuimte(1)) return;
+      const aanhef = "Beste " + (c.contactpersoon || c.naam || ""); const login = !!c.user_id;
+      const ontv = login ? (terGoedkeuring ? "" : "Wil je in je klantenportaal (tabblad Oplevering) even op <b>Ik heb dit ontvangen</b> klikken? Zo weten we dat het goed toegekomen is.") : "Wil je de ontvangst bevestigen door op deze mail te antwoorden?";
+      const html = wrap("<p>" + H(aanhef) + ",</p><p>In bijlage vind je het document <b>" + H(naam) + "</b> van de oplevering op <b>" + H(werf(p)) + "</b>" + (o.datum ? " (rondgang van " + datum(o.datum) + ")" : "") + ".</p><p>" + H(uitleg) + "</p>"
+        + (ontv ? "<p>" + ontv + "</p>" : "") + (login ? knop(PORTAAL.URL, terGoedkeuring ? "Proces-verbaal nalezen en goedkeuren" : "Naar je klantenportaal") : "")
+        + "<p style=\"color:#767D78;font-size:12px\">Controlecode van de pdf (SHA-256): " + H(d.sha256) + "<br>Dezelfde pdf staat in je klantenportaal; de controlecode bewijst dat het om exact hetzelfde document gaat.</p><p>Met vriendelijke groeten,<br>" + H(wie.name) + " — BROS</p>");
+      const tekst = aanhef + ",\n\nIn bijlage: " + naam + " van de oplevering op " + werf(p) + (o.datum ? " (rondgang van " + datum(o.datum) + ")" : "") + ".\n\n" + uitleg
+        + (login ? (terGoedkeuring ? "\nGoedkeuren in je klantenportaal: " + PORTAAL.URL : "\nBevestig de ontvangst in je klantenportaal (tabblad Oplevering): " + PORTAAL.URL) : "\nBevestig je de ontvangst door op deze mail te antwoorden?")
+        + "\n\nControlecode van de pdf (SHA-256): " + d.sha256 + "\n\n" + wie.name + " — BROS";
+      portaalMail(String(c.email).trim(), (terGoedkeuring ? "Ter goedkeuring: " : "") + naam + " · " + werf(p), tekst, html, [blob]);
+      naar.push(String(c.email).trim());
+    });
+    if (naar.length) pbAdmin("/rest/v1/oplevering_documenten?id=eq." + id, "patch", { gemaild_op: new Date().toISOString(), gemaild_naar: naar });
+    return { ok: true, naar: naar };
+  }
+  if (soort === "punten") {
+    if (!team) return { ok: false, error: "Geen toegang." };
+    const o = (pbAdmin("/rest/v1/opleveringen?id=eq." + id + "&select=id,nr,datum,status,project_id", "get") || [])[0]; if (!o || o.status === "concept") return { ok: false, error: "Oplevering niet gevonden of nog niet ondertekend." };
+    const aanv = (pbAdmin("/rest/v1/oplevering_documenten?oplevering_id=eq." + id + "&soort=eq.aanvulling&select=nr", "get") || []).map(x => x.nr);
+    const ps = (pbAdmin("/rest/v1/vaststellingen?oplevering_id=eq." + id + "&status=eq.open&contact_id=not.is.null&select=id,nr,opl_nr,aanvulling,titel,omschrijving,ruimte,deadline,contact_id,teruggezet&order=aanvulling,opl_nr", "get") || [])
+      .filter(v => !v.aanvulling || aanv.indexOf(v.aanvulling) >= 0);
+    if (!ps.length) return { ok: true, naar: [] };
+    const p = projVan(o.project_id); const proj = projAan(p);
+    const cs = pbIn("/rest/v1/contacten?", "id", ps.map(v => v.contact_id), "&select=id,naam,contactpersoon,email,user_id");
+    const naar = [];
+    cs.forEach(c => {
+      const email = String(c.email || "").trim(); if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email) || !mailRuimte(1) || !quotum("oplp:" + id + ":" + c.id, 2, 3600)) return;
+      const mijn = ps.filter(v => v.contact_id === c.id); if (!mijn.length) return;
+      const aanhef = "Beste " + (c.contactpersoon || c.naam || "");
+      const rij = (v) => "<li style=\"margin-bottom:8px\"><b>#" + (v.aanvulling ? "A" + v.aanvulling + "." : "") + v.opl_nr + " " + H(v.titel || "") + "</b>" + (v.ruimte ? " <span style=\"color:#767D78\">· " + H(v.ruimte) + "</span>" : "") + (v.omschrijving && v.omschrijving !== v.titel ? "<br>" + H(v.omschrijving) : "") + (v.deadline ? "<br><span style=\"color:#B93A34\">Tegen " + datum(v.deadline) + "</span>" : "") + (v.teruggezet ? "<br><b>Teruggezet door BROS — zie de opmerking in het portaal.</b>" : "") + "</li>";
+      const html = wrap("<p>" + H(aanhef) + ",</p><p>Bij de oplevering van <b>" + H(proj) + "</b>" + (o.datum ? " op " + datum(o.datum) : "") + " werden " + (mijn.length === 1 ? "dit punt" : "deze " + mijn.length + " punten") + " aan jou toegewezen:</p><ul>" + mijn.map(rij).join("") + "</ul>"
+        + "<p>Werk ze af tegen de vermelde datum en meld elk punt klaar <b>met een foto</b> in het aannemersportaal of de werfmodus. BROS controleert en sluit het punt af.</p>" + (c.user_id ? knop(PORTAAL.URL_AANNEMER, "Naar het aannemersportaal") : "<p>Antwoord op deze mail met een foto zodra een punt klaar is.</p>") + "<p>Met vriendelijke groeten,<br>" + H(wie.name) + " — BROS</p>");
+      const tekst = aanhef + ",\n\nBij de oplevering van " + proj + (o.datum ? " op " + datum(o.datum) : "") + " werden deze punten aan jou toegewezen:\n" + mijn.map(v => "- #" + (v.aanvulling ? "A" + v.aanvulling + "." : "") + v.opl_nr + " " + (v.titel || "") + (v.ruimte ? " (" + v.ruimte + ")" : "") + (v.deadline ? " — tegen " + datum(v.deadline) : "")).join("\n")
+        + "\n\nMeld elk punt klaar met een foto" + (c.user_id ? " in het aannemersportaal: " + PORTAAL.URL_AANNEMER : " door op deze mail te antwoorden.") + "\n\n" + wie.name + " — BROS";
+      portaalMail(email, "Opleverpunten · " + proj, tekst, html); naar.push(email);
+    });
+    return { ok: true, naar: naar };
+  }
+  if (soort === "akkoord") {
+    if (wie.role !== "klant") return { ok: false, error: "Geen toegang." };
+    const o = (pbAdmin("/rest/v1/opleveringen?id=eq." + id + "&select=id,nr,datum,status,project_id,klant_teken", "get") || [])[0];
+    const k = (o && o.klant_teken) || {};
+    if (!o || o.status !== "getekend" || k.wijze !== "portaal" || k.door !== wie.id) return { ok: true, naar: [] };
+    if (!eenmalig("opla:" + id, 86400)) return { ok: true, naar: [] };
+    const p = projVan(o.project_id); const naar = [];
+    const lead = p.lead ? (pbAdmin("/rest/v1/profiles?id=eq." + p.lead + "&select=name,email", "get") || [])[0] : null; const bros = (lead && lead.email) || YUKI.REPORT_TO;
+    const regel = H(k.naam) + " (" + H(k.hoedanigheid || "") + ", login " + H(k.email || "") + ") op " + wanneer(k.op) + (k.ip ? " · IP " + H(k.ip) : "");
+    portaalMail(bros, "✔ PV van de oplevering goedgekeurd — " + (p.nummer ? p.nummer + " · " : "") + (p.klant || "") + " — O" + o.nr, "Het proces-verbaal O" + o.nr + " werd in het portaal goedgekeurd door " + k.naam + " op " + wanneer(k.op) + ".",
+      wrap("<p>Het <b>proces-verbaal van de oplevering O" + o.nr + "</b> van <b>" + H((p.nummer ? p.nummer + " · " : "") + (p.klant || "")) + "</b> werd in het klantenportaal goedgekeurd.</p><p>" + regel + "</p><p style=\"color:#767D78;font-size:13px\">SHA-256 van het goedgekeurde document: " + H(k.sha256 || "") + "<br>Automatische melding uit het BROS Planbord.</p>"));
+    naar.push(bros);
+    if (k.email && mailRuimte(1)) {
+      portaalMail(String(k.email).trim(), "Bevestiging: je keurde het proces-verbaal van de oplevering goed", "Beste " + k.naam + ",\n\nJe keurde het proces-verbaal van de oplevering O" + o.nr + " (" + werf(p) + ") goed op " + wanneer(k.op) + ".\nControlecode van het document (SHA-256): " + (k.sha256 || "") + "\n\nBROS",
+        wrap("<p>Beste " + H(k.naam) + ",</p><p>Dit is je bevestiging: je keurde het <b>proces-verbaal van de oplevering O" + o.nr + "</b> van <b>" + H(werf(p)) + "</b> goed.</p><p style=\"color:#767D78;font-size:13px\">Vastgelegd op " + wanneer(k.op) + " door " + H(k.naam) + " (" + H(k.hoedanigheid || "") + ", login " + H(k.email || "") + ").<br>Controlecode van het document (SHA-256): " + H(k.sha256 || "") + "<br>Je vindt het document in je klantenportaal, tabblad Oplevering.</p><p>BROS</p>"));
+      naar.push(String(k.email).trim());
+    }
+    return { ok: true, naar: naar };
+  }
+  return { ok: false, error: "Onbekende soort." };
+}
+function opleveringHerinneringen() {
+  const props = PropertiesService.getScriptProperties(); const nu = Date.now();
+  if (nu - Number(props.getProperty("OPL_HERINNERING") || 0) < 20 * 3600000) return;
+  props.setProperty("OPL_HERINNERING", String(nu));
+  const grens = new Date(nu - 7 * 86400000).toISOString();
+  const docs = pbAdmin("/rest/v1/oplevering_documenten?ontvangen_op=is.null&herinnerd_op=is.null&gemaild_op=lt." + encodeURIComponent(grens) + "&select=id,project_id,oplevering_id,soort,nr,sha256&limit=40", "get") || [];
+  docs.forEach(d => {
+    const o = (pbAdmin("/rest/v1/opleveringen?id=eq." + d.oplevering_id + "&select=nr,status", "get") || [])[0] || {};
+    if (o.status === "ter_ondertekening" && (d.soort === "pv" || d.soort === "uitstel")) return;   // daar gaat het om de goedkeuring, niet om de ontvangst
+    const p = (pbAdmin("/rest/v1/projecten?id=eq." + d.project_id + "&select=adres,postcode,gemeente,klant", "get") || [])[0] || {};
+    const werfTxt = [p.adres, [p.postcode, p.gemeente].filter(Boolean).join(" ")].filter(Boolean).join(", ") || p.klant || "";
+    const naar = [];
+    oplKlanten(d.project_id).filter(c => c.user_id).forEach(c => {
+      if (!mailRuimte(1)) return; const naam = oplDocNaam(d, o); const aanhef = "Beste " + (c.contactpersoon || c.naam || "");
+      portaalMail(String(c.email).trim(), "Herinnering: bevestig de ontvangst — " + naam, aanhef + ",\n\nVorige week bezorgden we je het document " + naam + " van de oplevering op " + werfTxt + ". Wil je in je klantenportaal (tabblad Oplevering) bevestigen dat je het ontvangen hebt?\n" + PORTAAL.URL + "\n\nBROS",
+        "<div style=\"font-family:Helvetica,Arial,sans-serif;font-size:15px;line-height:1.5;color:#1B1E1C;max-width:640px\"><p>" + H(aanhef) + ",</p><p>Vorige week bezorgden we je het document <b>" + H(naam) + "</b> van de oplevering op <b>" + H(werfTxt) + "</b>. Wil je in je klantenportaal (tabblad Oplevering) op <b>Ik heb dit ontvangen</b> klikken?</p><p style=\"margin:24px 0\"><a href=\"" + PORTAAL.URL + "\" style=\"background:#1B1E1C;color:#fff;text-decoration:none;padding:12px 20px;border-radius:8px;font-weight:600;display:inline-block\">Naar je klantenportaal</a></p><p>BROS</p></div>");
+      naar.push(c.email);
+    });
+    pbAdmin("/rest/v1/oplevering_documenten?id=eq." + d.id, "patch", { herinnerd_op: new Date().toISOString() });
+  });
 }
 /* =====================================================================
    1.80 (script 071) — arbeiders: login, kastickets naar Yuki
@@ -1898,13 +2037,14 @@ const BACKUP_TABELLEN = ["profiles", "tarieven", "fasen", "standaardtaken", "pro
   "taak_voorstellen", "assistent_gesprekken", "assistent_berichten", "prijsaanvragen", "prijsaanvraag_regels", "prijsvragen", "prijsvraag_gunningen", "tekenplannen", "plan_objecten", "plan_versies", "plan_symbolen",
   "aannemer_meetstaten", "aannemer_meetstaat_posten", "keuzes", "keuze_opties", "meerwerk_aanvragen", "werf_fotos", "werf_updates", "woningdossier",
   "aannemer_facturen", "aannemer_hulp", "betaalherinneringen", "fin_plan", "fin_vaste_kosten", "fin_instellingen",
-  "vergaderingen", "verwerkingen", "vergadering_uitvoer", "vergadering_punten", "vergadering_feedback", "verwerker_status", "ms_raming", "document_aannemers", "goedkeuring_aannemers", "naservice_punten", "naservice_gebeurtenissen", "project_arbeiders", "werk_uren", "kastickets"];   // 1.49 (script 047), 1.50 (048), 1.52 (049), 1.54 (051), 1.55 (052), 1.56 (053)
-const BACKUP_OPTIONEEL = ["aannemer_facturen", "aannemer_hulp", "betaalherinneringen", "fin_plan", "fin_vaste_kosten", "fin_instellingen", "vergaderingen", "verwerkingen", "vergadering_uitvoer", "vergadering_punten", "vergadering_feedback", "verwerker_status", "ms_raming", "document_aannemers", "goedkeuring_aannemers", "naservice_punten", "naservice_gebeurtenissen", "project_arbeiders", "werk_uren", "kastickets"];   // bestaan pas na script 047/049: ontbreken is dan geen back-upfout
+  "vergaderingen", "verwerkingen", "vergadering_uitvoer", "vergadering_punten", "vergadering_feedback", "verwerker_status", "ms_raming", "document_aannemers", "goedkeuring_aannemers", "naservice_punten", "naservice_gebeurtenissen", "project_arbeiders", "werk_uren", "kastickets", "opleveringen", "oplevering_documenten", "oplevering_log"];   // 1.85 (script 074) · 1.49 (script 047), 1.50 (048), 1.52 (049), 1.54 (051), 1.55 (052), 1.56 (053)
+const BACKUP_OPTIONEEL = ["aannemer_facturen", "aannemer_hulp", "betaalherinneringen", "fin_plan", "fin_vaste_kosten", "fin_instellingen", "vergaderingen", "verwerkingen", "vergadering_uitvoer", "vergadering_punten", "vergadering_feedback", "verwerker_status", "ms_raming", "document_aannemers", "goedkeuring_aannemers", "naservice_punten", "naservice_gebeurtenissen", "project_arbeiders", "werk_uren", "kastickets", "opleveringen", "oplevering_documenten", "oplevering_log"];   // bestaan pas na script 047/049: ontbreken is dan geen back-upfout
 const BACKUP_ORDE = { fasen: "nr", loten: "nr", tarieven: "user_id", instellingen: "key", klant_timing: "project_id,fase_nr", prijsvraag_gunningen: "prijsvraag_id,post_id", meetstaat_prijzen: "post_id", plan_symbolen: "code", verwerker_status: "naam", document_aannemers: "document_id,contact_id" };
 function onderhoud(volledig) {
   const cache = CacheService.getScriptCache();
   if (!cache.get("hartslag")) { cache.put("hartslag", "1", 3000); try { hartslag(); } catch (e) { Logger.log("Hartslag: " + e); } try { triggersHerstellen(); } catch (e) { Logger.log("Triggers: " + e); } }
   if (!volledig) return;   // yukiSync/documentenDigest: enkel de hartslag (hun eigen werk heeft de tijd nodig); back-up en bewaking via onderhoudUur
+  try { opleveringHerinneringen(); } catch (e) { Logger.log("Oplevering herinneringen: " + e); }   // 1.85 (script 074): één herinnering per niet-bevestigd document
   const props = PropertiesService.getScriptProperties(); const nu = Date.now(), WEEK = 7 * 86400000;
   if (nu - Number(props.getProperty("BACKUP_LAATST") || 0) > WEEK) {
     try { const f = backup(); props.setProperty("BACKUP_LAATST", String(nu)); props.setProperty("BACKUP_GEMELD", ""); props.setProperty("BACKUP_FOUTEN", Object.keys(f).length ? JSON.stringify(f).slice(0, 800) : ""); return; }   // bewaking in een volgende run (elk een eigen 6-minutenvenster)
