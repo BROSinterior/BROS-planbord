@@ -2,6 +2,17 @@
 
 De nieuwste versie staat bovenaan. (Vanaf 1.48 houdt `version.json` enkel de laatste versie bij; het Planbord vraagt dat bestand elke 5 minuten op.)
 
+## 1.88.0 — 2026-12-08 (geen databasescript, pushen)
+
+**Verantwoordelijken in één keer wijzigen** (Werk › Taken), zonder elke taak te openen.
+- **Per fase:** elke fasekop toont wie er open taken heeft (bv. *Noa 3*) en de knop **👤 Verantwoordelijke**.
+  - Je kiest de nieuwe verantwoordelijke (team, arbeider of niemand).
+  - In de lijst staan de open taken van BROS aangevinkt; afgewerkte taken en taken van de klant of een aannemer niet. Aan- of uitvinken kan nog (*alle open* / *geen*).
+- **Verantwoordelijke vervangen** (bovenaan de takenlijst): van wie naar wie, over alle fasen van het project, met dezelfde aanvinklijst per fase.
+- **Afspraken ter plaatse** worden mee bijgewerkt in de agenda, en de deelnemers krijgen de wijziging. De nieuwe verantwoordelijke staat niet meer dubbel bij *gaat mee*.
+- Werkt voor beheer en medewerkers. Gewone taken worden in één keer bewaard.
+- **Tests:** `tests/t88.py`.
+
 ## 1.87.0 — 2026-12-07 (databasescript 076, nieuw drive/Code.gs online zetten, pushen)
 
 _Opnieuw gepubliceerd op 08/12: de publicatie van 07/12 bleef hangen door een storing bij GitHub (Actions)._

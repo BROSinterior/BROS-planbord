@@ -129,10 +129,12 @@ with sync_playwright() as pw:
     pwacht(p, lambda: doc_van(O2) is not None, 40)
     d2 = doc_van(O2)
     ok("scenario 2: PV bewaard in de private opslag met SHA-256 die klopt", d2 is not None and bytes_van(d2[1]) is not None and hashlib.sha256(bytes_van(d2[1])).hexdigest() == d2[2] and d2[1].startswith(P2 + "/" + O2 + "/"), d2)
-    puts = [x for x in gw.DRIVE_LOG[n0:] if x.get("action") == "put"]; mails = [x for x in gw.DRIVE_LOG[n0:] if x.get("action") == "opleveringmail"]
-    ok("PV in de Drive-map Oplevering en gemaild naar de klant; punten naar de aannemers", any(x.get("subpath") == "Oplevering" and x.get("name", "").endswith(".pdf") for x in puts)
-       and any(m.get("soort") == "document" and m.get("id") == d2[0] for m in mails) and pwacht(p, lambda: any(m.get("soort") == "punten" for m in gw.DRIVE_LOG[n0:] if m.get("action") == "opleveringmail"), 10)
-       and pg("select drive_id is not null, gemaild_naar from oplevering_documenten where id=%s", (d2[0],)) == (True, ["klant@x.be"]), (puts[:1], mails))
+    def _pv_klaar():   # 1.88: wachten tot de Drive-kopie, beide mails en het mailverslag er zijn (onder belasting duurt dat soms langer)
+        puts = [x for x in gw.DRIVE_LOG[n0:] if x.get("action") == "put"]; mails = [x for x in gw.DRIVE_LOG[n0:] if x.get("action") == "opleveringmail"]
+        return (any(x.get("subpath") == "Oplevering" and x.get("name", "").endswith(".pdf") for x in puts) and any(m.get("soort") == "document" and m.get("id") == d2[0] for m in mails)
+                and any(m.get("soort") == "punten" for m in mails) and pg("select drive_id is not null, gemaild_naar from oplevering_documenten where id=%s", (d2[0],)) == (True, ["klant@x.be"]))
+    ok("PV in de Drive-map Oplevering en gemaild naar de klant; punten naar de aannemers", pwacht(p, _pv_klaar, 30),
+       ([{k: x.get(k) for k in ("action", "soort", "subpath", "name")} for x in gw.DRIVE_LOG[n0:]], pg("select drive_id is not null, gemaild_naar from oplevering_documenten where id=%s", (d2[0],))))
     n, t = pdf_tekst(bytes_van(d2[1]))
     ok("PV-pdf: titel, partijen, besluit, beide punten, handtekeningen en documentcode", "Proces-verbaal van voorlopige oplevering" in t and "Delta Daan" in t and "Proefweg 2" in t and "met opmerkingen" in t
        and "Kras werkblad" in t and "Plint loszittend" in t and "Handtekeningen" in t and "Documentcode ABC123" in t and "Betalingsafspraak" not in t and f"pagina 1 van {n}" in t, t[:1500])
