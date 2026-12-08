@@ -492,6 +492,11 @@
   table.vord td small { font-size: 11px; }
   table.vord tr.vpost td { background: color-mix(in srgb, var(--surface-2) 45%, transparent); font-size: 12px; }
   table.vord tr.vpost td.sticky { font-weight: 400; }
+  /* 1.88.1: de vaste eerste kolom altijd ondoorzichtig (anders schuiven de bedragen er leesbaar onder door bij het horizontaal scrollen) */
+  table.vord td.sticky, table.vord th.sticky { z-index: 2; box-shadow: 1px 0 0 var(--line), 6px 0 8px -6px rgba(0,0,0,.25); }
+  table.vord tr.vpost td.sticky { background: color-mix(in srgb, var(--surface-2) 45%, var(--surface)); }
+  table.vord tr.ms-mw td.sticky { background: color-mix(in srgb, var(--warn-soft) 40%, var(--surface)); }
+  table.vord tr.tot td.sticky { background: var(--surface-2); }
   input.inline.muted { color: var(--muted); }
   .update { background: var(--accent-soft); color: var(--accent); border-bottom: 1px solid var(--line); padding: 8px 20px; font-size: 13px; display: none; align-items: center; gap: 10px; }
   .update.show { display: flex; }
@@ -1020,38 +1025,38 @@
 <div class="toast" id="toast" role="status"></div>
 <div class="loader" id="loader" aria-live="polite"><div class="logo"><i class="base"></i><i class="fill" id="loaderFill"></i></div><div class="pct" id="loaderPct">0%</div><div class="msg" id="loaderMsg">Even geduld…</div></div>
 <script src="vendor/supabase-2.45.4.js"></script>
-<script src="config.js?v=1.88.0"></script>
-<script src="postcodes.js?v=1.88.0"></script>
+<script src="config.js?v=1.88.1"></script>
+<script src="postcodes.js?v=1.88.1"></script>
 <!-- 1.72: modules.js laadt deze onderdelen pas wanneer je ze opent (en anders kort na het opstarten):
      tekenmodule (tabblad Plannen): vendor/dxf-parser.js, symbolen.js, tekenen.js + plan2cad.js — niet verwijderen
      renders: renders.js · Excel: jszip, meetstaat-export.js, meetstaat-import.js -->
-<script src="modules.js?v=1.88.0"></script>
-<script src="agenda.js?v=1.88.0"></script>
-<script src="afspraken.js?v=1.88.0"></script>
-<script src="kp-beheer.js?v=1.88.0"></script>
-<script src="pv-beheer.js?v=1.88.0"></script>
-<script src="af-beheer.js?v=1.88.0"></script>
-<script src="deb-beheer.js?v=1.88.0"></script>
-<script src="verantwoordelijken.js?v=1.88.0"></script>
-<script src="yuki-beheer.js?v=1.88.0"></script>
-<script src="wacht.js?v=1.88.0"></script>
-<script src="navigatie.js?v=1.88.0"></script>
-<script src="mijnwerk.js?v=1.88.0"></script>
-<script src="uren-week.js?v=1.88.0"></script>
-<script src="fin-planning.js?v=1.88.0"></script>
-<script src="vergaderingen.js?v=1.88.0"></script>
-<script src="todo.js?v=1.88.0"></script>
-<script src="ontwerp.js?v=1.88.0"></script>
+<script src="modules.js?v=1.88.1"></script>
+<script src="agenda.js?v=1.88.1"></script>
+<script src="afspraken.js?v=1.88.1"></script>
+<script src="kp-beheer.js?v=1.88.1"></script>
+<script src="pv-beheer.js?v=1.88.1"></script>
+<script src="af-beheer.js?v=1.88.1"></script>
+<script src="deb-beheer.js?v=1.88.1"></script>
+<script src="verantwoordelijken.js?v=1.88.1"></script>
+<script src="yuki-beheer.js?v=1.88.1"></script>
+<script src="wacht.js?v=1.88.1"></script>
+<script src="navigatie.js?v=1.88.1"></script>
+<script src="mijnwerk.js?v=1.88.1"></script>
+<script src="uren-week.js?v=1.88.1"></script>
+<script src="fin-planning.js?v=1.88.1"></script>
+<script src="vergaderingen.js?v=1.88.1"></script>
+<script src="todo.js?v=1.88.1"></script>
+<script src="ontwerp.js?v=1.88.1"></script>
 <!-- 1.72: app.js opgesplitst — deze drie horen erbij en laden vóór app.js -->
-<script src="meetstaat.js?v=1.88.0"></script>
-<script src="werf.js?v=1.88.0"></script>
-<script src="facturatie.js?v=1.88.0"></script>
-<script src="productie.js?v=1.88.0"></script>
-<script src="oplevering.js?v=1.88.0"></script>
-<script src="naservice-weergave.js?v=1.88.0"></script>
-<script src="naservice.js?v=1.88.0"></script>
-<script src="info-weergave.js?v=1.88.0"></script>
-<script src="arbeiders.js?v=1.88.0"></script>
-<script src="app.js?v=1.88.0"></script>
+<script src="meetstaat.js?v=1.88.1"></script>
+<script src="werf.js?v=1.88.1"></script>
+<script src="facturatie.js?v=1.88.1"></script>
+<script src="productie.js?v=1.88.1"></script>
+<script src="oplevering.js?v=1.88.1"></script>
+<script src="naservice-weergave.js?v=1.88.1"></script>
+<script src="naservice.js?v=1.88.1"></script>
+<script src="info-weergave.js?v=1.88.1"></script>
+<script src="arbeiders.js?v=1.88.1"></script>
+<script src="app.js?v=1.88.1"></script>
 </body>
 </html>

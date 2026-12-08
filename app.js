@@ -3,7 +3,7 @@
    Statische webapp op Supabase (login, live-synchronisatie, rechten)
    ===================================================================== */
 if (window.top !== window.self) { try { window.top.location.replace(window.location.href); } catch (e) { document.documentElement.innerHTML = ""; } }   // niet in een vreemd frame (clickjacking)
-const APP_VERSION = "1.88.0";
+const APP_VERSION = "1.88.1";
 const PROJ_STATUS = { offerte: "In offerte", lopend: "Lopend", on_hold: "On hold", voorlopig: "Voorlopig opgeleverd", afgerond: "Opgeleverd", verloren: "Verloren" };   // 1.87 (script 076): voorlopig opgeleverd; 'afgerond' = (definitief) opgeleverd
 /** 1.87: bij 'voorlopig' het label van het traject: restpunten of waarborgtermijn (tot wanneer) */
 const projTraject = (p) => { if (!p || p.status !== "voorlopig" || !p.voorlopig_opgeleverd_op) return ""; if (!p.restpunten_af_op) return "restpunten";

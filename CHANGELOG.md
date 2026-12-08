@@ -2,6 +2,10 @@
 
 De nieuwste versie staat bovenaan. (Vanaf 1.48 houdt `version.json` enkel de laatste versie bij; het Planbord vraagt dat bestand elke 5 minuten op.)
 
+## 1.88.1 — 2026-12-08 (pushen)
+
+- **Facturatie › Vorderingsstaat:** de vaste eerste kolom (loten en posten) is nu altijd ondoorzichtig, met een schaduwrand. Scroll je horizontaal door de vorderingen, dan schuiven de percentages en bedragen er niet meer leesbaar onder door. Dat gebeurde bij opengeklapte posten en meerwerkrijen.
+
 ## 1.88.0 — 2026-12-08 (geen databasescript, pushen)
 
 **Verantwoordelijken in één keer wijzigen** (Werk › Taken), zonder elke taak te openen.
