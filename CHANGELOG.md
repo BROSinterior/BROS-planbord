@@ -4,6 +4,8 @@ De nieuwste versie staat bovenaan. (Vanaf 1.48 houdt `version.json` enkel de laa
 
 ## 1.87.0 — 2026-12-07 (databasescript 076, nieuw drive/Code.gs online zetten, pushen)
 
+_Opnieuw gepubliceerd op 08/12: de publicatie van 07/12 bleef hangen door een storing bij GitHub (Actions)._
+
 **De oplevering als traject:** van de afspraak ter plaatse tot de stille definitieve oplevering.
 - **Fasen:** nieuwe fasen *Oplevering* en *Waarborgtermijn* (achteraan), met standaardtaken. De projectfase schuift vanzelf mee: voorlopig opgeleverd → *Oplevering*, alle restpunten afgewerkt → *Waarborgtermijn*. De klant ziet die stappen in zijn portaal.
 - **Oplevering inplannen:** op het tabblad *Werf › Oplevering* plan je de rondgang als afspraak op de werf. De klant staat al aangevinkt; de aannemers vink je zelf aan. De afspraak komt in de agenda en in de portalen van de deelnemers. Werkt ook voor de standaardtaak *Oplevering ter plaatse*.
