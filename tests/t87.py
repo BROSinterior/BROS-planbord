@@ -5,7 +5,7 @@
             beslissen als de termijn verstreken is, tevredenheid in Naservice, Projecten toont voorlopig opgeleverd
   klantenportaal: status, tevredenheidsvraag met sterren en reviewknop (en in het Engels)"""
 import os, sys, json, datetime; sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "lib")); from h import *
-import gw
+import gw, re
 herstel("basis")
 R = {}
 def ok(k, c, x=""): R[k] = "OK" if c else "FOUT " + str(x)[:900]
@@ -28,7 +28,7 @@ FO = pg("select nr from fasen where naam='Oplevering'")[0]; FW = pg("select nr f
 
 # ====================== databank ======================
 r = psql_file(REPO + "/sql/076_oplevering_traject.sql")
-ok("script 076: schemaversie 76 en opnieuw uitvoerbaar", r.returncode == 0 and "2|1|76" in r.stdout, (r.stdout[-200:], r.stderr[-400:]))
+ok("script 076: schemaversie 76 en opnieuw uitvoerbaar", r.returncode == 0 and re.search(r"2\|1\|7[6-9]", r.stdout), (r.stdout[-200:], r.stderr[-400:]))
 ok("fasen Oplevering en Waarborgtermijn achteraan, met standaardtaken (oplevering ter plaatse = afspraak op de werf)", FW == FO + 1 and FO > 14
    and pg("select array_agg(afspraak order by volgorde) from standaardtaken where fase_nr=%s", (FO,))[0] == ["werf", None, None] and pg("select count(*) from standaardtaken where fase_nr=%s", (FW,))[0] == 2)
 pg("update projecten set status='lopend', fase_nr=14 where id=%s", (P,), f=None)

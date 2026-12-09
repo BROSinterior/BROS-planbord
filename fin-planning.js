@@ -50,7 +50,7 @@ function finProject(p, f, I, scen) {
   // omzet en kostprijs (excl. btw)
   const mPct = f && f.marge_pct != null ? Number(f.marge_pct) : I.marge;
   const t = p ? msTotals(p.id) : null; let O = 0, K = 0, bron = "geen", raming = null;
-  if (t && t.n && Math.abs(t.verkoop + t.meerwerk) > 0.005) { O = r2(t.verkoop + t.meerwerk); K = r2(t.kost); bron = "meetstaat"; if (!(K > 0)) waarsch.push("de meetstaat heeft nog geen kostprijzen — marge onbekend");
+  if (t && t.n && Math.abs(t.verkoop + t.meerwerk) > 0.005) { O = r2(t.verkoop + t.meerwerk); K = r2(t.kost + (t.commissie || 0)); bron = "meetstaat"; /* 1.90: commissie = uitgave */ if (!(K > 0)) waarsch.push("de meetstaat heeft nog geen kostprijzen — marge onbekend");
     if (t.nRaming) raming = { n: t.nRaming, verkoop: t.verkoopRaming, kost: t.kostRaming, marge: t.margeRaming }; }   // 1.55: posten zonder aannemersofferte met een geraamde marge
   else if (f && f.budget_excl != null) { O = Number(f.budget_excl); K = r2(O / (1 + mPct)); bron = "budget"; }
   else if (p && Number(p.forfait)) { O = Number(p.forfait); K = r2(O / (1 + mPct)); bron = "forfait"; }

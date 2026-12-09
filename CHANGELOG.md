@@ -2,6 +2,37 @@
 
 De nieuwste versie staat bovenaan. (Vanaf 1.48 houdt `version.json` enkel de laatste versie bij; het Planbord vraagt dat bestand elke 5 minuten op.)
 
+## 1.90.0 — 2026-12-09 (databasescript 078, pushen)
+
+**Commissie op de meetstaat** voor projecten die via een externe partij binnenkomen. Enkel voor beheer.
+- **Instellen** (Meetstaat › *+ Commissie*): partner (contact of naam), een **% van de klantprijs** of een **vast bedrag**, op alle posten of een selectie.
+  - Per lot aan- of uitvinken, en losse posten erbij of eruit.
+  - Een aangevinkt lot neemt ook nieuwe posten en meer-/minwerk mee. Meer-/minwerk op een gekozen post volgt die post.
+  - Posten uit een keuze van de klant krijgen nooit commissie: de klant koos die prijs zelf.
+- **Onzichtbaar in de klantprijs:** klant-EP = onze EP / (1 − commissie). Bij 5 % krijgt de partner precies 5 % van wat de klant voor die posten betaalt.
+  - Een vast bedrag wordt gelijk verdeeld over de gekozen posten en herrekend bij elke wijziging.
+  - De klant, het portaal, de pdf, de Excel, de voorstellen, de facturen en Yuki krijgen gewoon de klantprijs.
+  - Intern staat een **C** bij de klantprijs van elke post met commissie.
+- **Apart van de marge:** de KPI *Commissie* staat naast de marge, die ongewijzigd blijft. De geraamde marges, de richtprijzen van prijsvragen en de prijzen voor aannemers rekenen met onze prijs, zonder commissie. In de financiële planning telt de commissie als uitgave.
+- **Vast na akkoord:** posten met een klantakkoord of in een open voorstel houden hun commissie en dus hun klantprijs. Een commissie die in goedgekeurde prijzen zit, kan niet verwijderd worden (zet ze op 0 voor de rest).
+- **Opvolging** (Meetstaat en Facturatie): commissie, gefactureerd, verschuldigd (naar wat de klant al betaalde), uitbetaald en nu te betalen. Uitbetalingen registreer je met de knop *Uitbetaling*.
+- **Databasescript `sql/078_commissies.sql`:** controle `3 | 2 | 78`.
+- **Tests:** `tests/t90.py`.
+
+## 1.89.0 — 2026-12-08 (databasescript 077, pushen)
+
+**Budgetreserve in plaats van een onvoorziene kost in de meetstaat.** Meerwerken worden transparant verrekend met een buffer die de klant kent.
+- **Naast de contractprijs:** de reserve is een % van de contractprijs (standaard 10 % voor nieuwe projecten) of een vast bedrag. Ze telt niet mee in de contractprijs en wordt **nooit gefactureerd**. Bestaande projecten hebben geen reserve tot je ze instelt (*Reserve instellen (10 %)*).
+- **Verbruik:** enkel meerwerk dat de klant goedkeurt, verbruikt de reserve; minwerk geeft terug. Elk meerwerk blijft een voorstel dat de klant goedkeurt.
+- **Meetstaat (Planbord):** een meter met *Reserve*, *Gebruikt*, *In voorstel*, *Nog voor te leggen* en *Nog over*. Beheer kiest *% van het contract*, *vast bedrag* of *geen reserve*.
+  - Vanaf 80 % verbruik verschijnt een waarschuwing; boven de reserve wordt de meter rood.
+  - Staat er nog een bedrag op lot 21 (onvoorziene kosten), dan vraagt een tip om die posten op *Vervallen* te zetten.
+- **Klantenportaal:** dezelfde meter onder *Meetstaat* en *Facturatie*, met het totale budget (contract + reserve) en de lijst van goedgekeurde meerwerken.
+  - Bij elk meerwerkvoorstel (*Akkoord*) staat wat het met de reserve doet: *valt binnen je budgetreserve, daarna is er nog € x over*, of het deel dat erbovenop komt. Bij de offerte staat een korte uitleg over de reserve. Ook in het Engels.
+- **Financiële afsluiting:** vermeldt hoeveel van de reserve niet gebruikt is.
+- **Databasescript `sql/077_budgetreserve.sql`:** controle `2 | 2 | 77`.
+- **Tests:** `tests/t89.py`.
+
 ## 1.88.1 — 2026-12-08 (pushen)
 
 - **Facturatie › Vorderingsstaat:** de vaste eerste kolom (loten en posten) is nu altijd ondoorzichtig, met een schaduwrand. Scroll je horizontaal door de vorderingen, dan schuiven de percentages en bedragen er niet meer leesbaar onder door. Dat gebeurde bij opengeklapte posten en meerwerkrijen.

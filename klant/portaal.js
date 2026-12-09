@@ -299,7 +299,7 @@ function vAkkoordBasis(p) {
   return `<h1 style="margin-bottom:6px">Akkoord</h1><p class="muted" style="margin-bottom:16px">Voorstellen die BROS je voorlegt: de offerte en eventuele meerwerken. Je akkoord wordt vastgelegd met je naam en het tijdstip.</p>
     ${open.length ? open.map(g => `<div class="panel approve" style="margin-bottom:16px"><div class="panel-head"><div><h2>${nt(g.titel)}</h2><div class="muted" style="font-size:13px">${g.soort === "meerwerk" ? "Meerwerkvoorstel" : "Offerte"} · voorgelegd op ${fmtLang(g.voorgelegd_op)}${g.voorgelegd_door_naam ? " door " + esc(g.voorgelegd_door_naam) : ""}</div></div><div style="text-align:right"><span class="pill verzonden">${GK_STATUS.open}</span>${g.geldig_tot ? `<div class="deadline ${g.geldig_tot <= new Date(Date.now() + 3 * 86400000).toISOString().slice(0, 10) ? "soon" : ""}">Reageren vóór ${fmtLang(g.geldig_tot)}</div>` : ""}</div></div>
       ${g.toelichting ? `<div class="panel-body" style="border-bottom:1px solid var(--line);white-space:pre-line">${nt(g.toelichting)}</div>` : ""}
-      ${gkTabel(g)}
+      ${gkTabel(g)}${resImpactHtml(p, g)}
       <div class="panel-body" style="border-top:1px solid var(--line)"><form class="gk-form" data-gk="${g.id}">
         <div class="field"><label for="gk_naam_${g.id}">Je naam</label><input id="gk_naam_${g.id}" name="naam" required value="${esc(naam)}" style="max-width:360px"></div>
         <label class="check"><input type="checkbox" name="ok" required> <span>Ik heb dit voorstel nagekeken en ga akkoord met de vermelde posten, hoeveelheden en prijzen (${eur(g.totaal_incl)} incl. btw).</span></label>
@@ -324,6 +324,46 @@ async function gkBeslisIn(id, akkoord, naam, opmerking, form, m) {
 }
 function avatar(t, size = 40) { return t.foto_url ? `<img class="avatar" style="width:${size}px;height:${size}px" src="${esc(safeUrl(t.foto_url))}" alt="">` : `<span class="avatar" style="width:${size}px;height:${size}px;background:${esc(t.color || "#2A4DD0")};font-size:${Math.round(size / 3)}px">${esc(t.initials || "")}</span>`; }
 
+/* ---------- 1.89 (script 077): budgetreserve — een buffer naast de contractprijs, nooit gefactureerd; enkel goedgekeurde meerwerken worden ermee verrekend ---------- */
+const rnd2 = (n) => Math.round(n * 100) / 100;
+function resKlant(p) {
+  if (!p || ((p.reserve_pct == null || p.reserve_pct === "") && (p.reserve_bedrag == null || p.reserve_bedrag === ""))) return null;
+  const rows = D().meetstaat.filter(r => r.project_id === p.id && telt(r)); if (!rows.length) return null;
+  const som = (l) => rnd2(l.reduce((s, r) => s + signed(r), 0));
+  const contract = som(rows.filter(r => !isMw(r) && Number(r.lot) !== 21));
+  const vast = p.reserve_bedrag != null && p.reserve_bedrag !== "" ? Number(p.reserve_bedrag) : null, pctv = vast == null ? Number(p.reserve_pct) : null;
+  const bedrag = rnd2(vast != null ? vast : contract * pctv / 100);
+  const open = D().goedkeuringen.filter(g => g.project_id === p.id && g.soort === "meerwerk" && g.status === "open" && !gkVerlopen(g));
+  const inV = new Set(open.flatMap(g => (g.posten || []).map(x => x && x.id)).filter(Boolean));
+  const mw = rows.filter(isMw); const gebruikt = som(mw.filter(r => r.akkoord_op)), voorstel = som(mw.filter(r => !r.akkoord_op && inV.has(r.id)));
+  const akkoord = D().goedkeuringen.filter(g => g.project_id === p.id && g.soort === "meerwerk" && g.status === "akkoord").sort((a, b) => (a.beslist_op || "").localeCompare(b.beslist_op || ""));
+  return { vast, pct: pctv, bedrag, contract, gebruikt, voorstel, rest: rnd2(bedrag - gebruikt), frac: bedrag > 0 ? gebruikt / bedrag : gebruikt > 0 ? 9 : 0, akkoord };
+}
+function resKlantHtml(p) {
+  const x = resKlant(p); if (!x) return "";
+  const b = Math.max(x.bedrag, 0.01), g = Math.max(0, Math.min(1, x.gebruikt / b)), v = Math.max(0, Math.min(1 - g, x.voorstel / b));
+  const over = x.rest < -0.005, kl = over ? "var(--crit)" : x.frac >= 0.8 ? "var(--warn)" : "var(--ok)";
+  return `<div class="panel res-panel" style="margin-bottom:16px"><div class="panel-head"><div><h2>Budgetreserve</h2><div class="muted" style="font-size:13px;margin-top:2px">Een buffer naast je contractprijs voor onvoorziene werken. We factureren ze nooit: enkel meerwerken die jij goedkeurt, worden ermee verrekend. Wat overblijft, betaal je niet.</div></div></div>
+    <div class="panel-body"><div class="res-balk" role="img" aria-label="${Math.round(x.frac * 100)} % gebruikt"><span style="width:${g * 100}%;background:${kl}"></span><span class="res-voorstel" style="width:${v * 100}%"></span></div>
+      <div class="res-cijfers">
+        <div><span class="muted">Reserve</span><b>${eur(x.bedrag)}</b><small class="muted">${x.vast != null ? "vast bedrag" : `${nl(x.pct, x.pct % 1 ? 1 : 0)} % van je contract`}</small></div>
+        <div><span class="muted">Gebruikt</span><b>${eur(x.gebruikt)}</b><small class="muted">${x.akkoord.length ? x.akkoord.length + (x.akkoord.length === 1 ? " goedgekeurd meerwerk" : " goedgekeurde meerwerken") : "nog geen meerwerk goedgekeurd"}</small></div>
+        ${x.voorstel ? `<div><span class="muted">In voorstel</span><b>${eur(x.voorstel)}</b><small class="muted">wacht op je akkoord</small></div>` : ""}
+        <div><span class="muted">${over ? "Boven de reserve" : "Nog over"}</span><b style="color:${kl}">${eur(Math.abs(x.rest))}</b><small class="muted">${over ? "komt bovenop je budget" : `${Math.round(Math.max(0, 1 - x.frac) * 100)} % van de reserve`}</small></div></div>
+      <div class="muted" style="font-size:12px;margin-top:12px">Totaal budget: ${eur(x.contract)} contract + ${eur(x.bedrag)} reserve = ${eur(x.contract + x.bedrag)} excl. btw</div>
+      ${x.akkoord.length ? `<ul class="res-lijst">${x.akkoord.map(a => `<li><span>${nt(a.titel)}<span class="muted"> · ${fmt(a.beslist_op)}</span></span><span class="num">${eur(a.totaal_excl)}</span></li>`).join("")}</ul>` : ""}</div></div>`;
+}
+/* wat een voorstel met de reserve doet: bij een meerwerk de impact, bij de offerte de uitleg */
+function resImpactHtml(p, g) {
+  const x = resKlant(p); if (!x) return "";
+  if (g.soort !== "meerwerk") return `<div class="panel-body res-impact" style="border-top:1px solid var(--line)"><span>🛡️</span><span>Naast deze offerte voorzien we een budgetreserve van ${eur(x.bedrag)} voor onvoorziene werken. Die factureren we niet: enkel meerwerken die jij goedkeurt, worden ermee verrekend.</span></div>`;
+  const bv = Number(g.totaal_excl) || 0, na = rnd2(x.rest - bv); let t, ok = true;
+  if (bv <= 0) t = `Dit voorstel geeft ${eur(-bv)} terug aan je budgetreserve. Daarna is er nog ${eur(na)} over.`;
+  else if (x.rest <= 0.005) { t = `Je budgetreserve is al volledig gebruikt: dit meerwerk (${eur(bv)}) komt bovenop je budget.`; ok = false; }
+  else if (na >= -0.005) t = `Dit meerwerk (${eur(bv)}) valt binnen je budgetreserve. Daarna is er nog ${eur(na)} over.`;
+  else { t = `Dit meerwerk (${eur(bv)}) valt voor ${eur(x.rest)} binnen je budgetreserve; ${eur(-na)} komt bovenop je budget.`; ok = false; }
+  return `<div class="panel-body res-impact ${ok ? "res-ok" : "res-warn"}" style="border-top:1px solid var(--line)"><span>🛡️</span><span>${t}</span></div>`;
+}
 function vMeetstaat(p) {
   const rows = msRows(); const vs = verstuurd(p); const K = vs.length ? vordKaart(vs, rows) : null;   // 1.66: per post wat er al gefactureerd is
   const fCel = (r) => { if (!K || !Number(r.totaal)) return `<td></td>`; const c = K.cumul(r); const b = signed(r); const in_ = vs.filter(v => K.pctVan(v, r));
@@ -344,7 +384,7 @@ function vMeetstaat(p) {
     </tbody></table></div></div>`; };
   return `<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap"><h1 style="margin-bottom:6px">Meetstaat</h1><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><button class="btn sm" data-act="ms-pdf" title="De meetstaat zoals je ze hier ziet, als pdf">⤓ Pdf</button><div class="seg-btn"><button class="btn sm ${perRuimte ? "primary" : ""}" data-act="ms-ruimte" data-on="1">Per ruimte</button><button class="btn sm ${perRuimte ? "" : "primary"}" data-act="ms-ruimte" data-on="0">Per nummer</button></div></div></div><p class="muted" style="margin-bottom:16px">Alle posten van je project met de afgesproken prijzen (excl. btw)${perRuimte ? ", per lot gegroepeerd per ruimte" : ""}. ${offerteOpen ? "Posten met status <b>Offerte</b> wachten nog op je akkoord; " : ""}<b>Meerwerk</b> en <b>minwerk</b> zijn wijzigingen na het contract.</p>
     <div class="kpis"><div class="kpi"><div class="k">Contract excl. btw</div><div class="v num">${eur(contract, 0)}</div></div><div class="kpi"><div class="k">Meer-/minwerk</div><div class="v num">${mw ? eur(mw, 0) : "—"}</div></div><div class="kpi"><div class="k">Btw</div><div class="v num">${eur(btwTot, 0)}</div><div class="muted" style="font-size:12px">${p.btw_tarief ? p.btw_tarief + " % op je project" : ""}</div></div><div class="kpi"><div class="k">Totaal incl. btw</div><div class="v num">${eur(contract + mw + btwTot, 0)}</div></div>${K ? (() => { const g = vs.reduce((t, v) => t + vordCalc(v).excl, 0); return `<div class="kpi"><div class="k">Gefactureerd</div><div class="v num">${eur(g, 0)}</div><div class="muted" style="font-size:12px">${contract + mw ? pct(g / (contract + mw)) : "—"} excl. btw · <a href="#" data-tab="facturatie">facturen</a></div></div>`; })() : ""}</div>
-    <div class="stack">${lots.map(lotBlok).join("")}</div>`;
+    ${resKlantHtml(p)}<div class="stack">${lots.map(lotBlok).join("")}</div>`;
 }
 
 /* ---------- betalen (script 034): rekeningnummer, mededeling, vervaldag, QR-code voor de bankapp, factuur-pdf ---------- */
@@ -403,7 +443,7 @@ function vFacturatie(p) {
   const gefact = calcs.reduce((s, x) => s + x.c.excl, 0), open = calcs.filter(x => x.v.status !== "betaald").reduce((s, x) => s + vordOpen(x.v), 0), betaald = calcs.reduce((s, x) => s + x.c.incl, 0) - open;   // 1.86: deelbetalingen tellen mee
   return `<h1 style="margin-bottom:6px">Facturatie</h1><p class="muted" style="margin-bottom:16px">Je facturen en wat er nog volgt. We factureren een voorschot bij ondertekening en daarna per afgewerkt onderdeel; meerwerk factureren we apart.</p>
     <div class="kpis"><div class="kpi"><div class="k">Contract + meerwerk</div><div class="v num">${eur(contract + mw, 0)}</div><div class="muted" style="font-size:12px">excl. btw</div></div><div class="kpi"><div class="k">Gefactureerd</div><div class="v num">${eur(gefact, 0)}</div><div class="muted" style="font-size:12px">${contract + mw ? pct(gefact / (contract + mw)) : "—"} excl. btw</div></div><div class="kpi"><div class="k">Nog te factureren</div><div class="v num">${eur(contract + mw - gefact, 0)}</div><div class="muted" style="font-size:12px">excl. btw</div></div><div class="kpi"><div class="k">Open te betalen</div><div class="v num" style="${open > 0.5 ? "color:var(--warn)" : ""}">${open > 0.5 ? eur(open, 0) : "—"}</div><div class="muted" style="font-size:12px">betaald ${eur(betaald, 0)} incl. btw</div></div></div>
-    ${vs.length ? `<div class="panel bank-paneel" style="margin-bottom:16px"><div class="panel-body"><div class="bank-in"><div><h3 style="margin:0 0 4px">Verbouwlening? Bezorg je bank alles in één keer</h3><p class="muted" style="font-size:13px;margin:0">Met de knop Voor de bank bij een factuur maak je één pdf met de vorderingsstaat (wat de factuur dekt per onderdeel, wat al gefactureerd is en wat nog rest, met de verklaring van BROS) en de factuur zelf. Of download alles in één dossier, of als Excel.</p></div>
+    ${resKlantHtml(p)}${vs.length ? `<div class="panel bank-paneel" style="margin-bottom:16px"><div class="panel-body"><div class="bank-in"><div><h3 style="margin:0 0 4px">Verbouwlening? Bezorg je bank alles in één keer</h3><p class="muted" style="font-size:13px;margin:0">Met de knop Voor de bank bij een factuur maak je één pdf met de vorderingsstaat (wat de factuur dekt per onderdeel, wat al gefactureerd is en wat nog rest, met de verklaring van BROS) en de factuur zelf. Of download alles in één dossier, of als Excel.</p></div>
       <div class="bank-knoppen"><button class="btn primary sm" data-act="bank-dossier">⤓ Volledig bankdossier (pdf)</button><button class="btn sm" data-act="bank-excel">⤓ Excel</button></div></div></div></div>` : ""}
     <div class="panel" style="margin-bottom:16px"><div class="panel-head"><h2>Facturen</h2></div>${vs.length ? `<div class="tw"><table class="t"><thead><tr><th>Nr</th><th>Datum</th><th>Omschrijving</th><th>Onderdelen</th><th class="r">Excl. btw</th><th class="r">Btw</th><th class="r">Incl. btw</th><th>Status</th></tr></thead><tbody>
       ${calcs.map(({ v, c }) => `<tr><td class="num">${v.nr === 0 ? "V" : v.nr}</td><td class="num">${fmt(v.datum)}</td><td><b>${(v.omschrijving ? nt(v.omschrijving) : esc(VORD_SOORT[v.soort]))}</b>${v.factuurnummer ? `<div class="muted" style="font-size:12px">factuur ${esc(v.factuurnummer)}${factuurDoc(v) ? ` · <a href="${esc(safeUrl(factuurDoc(v).url))}" target="_blank" rel="noopener">pdf</a>` : ""}</div>` : ""}</td><td class="muted" style="font-size:12px;max-width:260px">${v.soort === "voorschot" ? "alle onderdelen" : nt(c.loten.map(lotNaam).join(", "))}</td><td class="r num">${eur(c.excl)}</td><td class="r num">${eur(c.btw)}</td><td class="r num"><b>${eur(c.incl)}</b></td><td><span class="pill ${deelsBetaald(v) ? "deels" : v.status}">${deelsBetaald(v) ? "Deels betaald" : VORD_STATUS[v.status] || esc(v.status)}</span>${v.status === "betaald" && v.betaald_op ? `<div class="muted" style="font-size:12px">op ${fmt(v.betaald_op)}</div>` : ""}${vordBet(v).length && (deelsBetaald(v) || vordBet(v).length > 1) ? vordBet(v).map(b => `<div class="muted num" style="font-size:12px">betaald ${eur(b.bedrag)} op ${fmt(b.datum)}</div>`).join("") + (deelsBetaald(v) ? `<div class="num" style="font-size:12px"><b>nog open ${eur(vordOpen(v))}</b></div>` : "") : ""}${v.status === "verzonden" ? `${v.vervaldag ? `<div class="muted" style="font-size:12px;${vervallen(v) ? "color:var(--crit)" : ""}">${vervallen(v) ? "vervallen sinds" : "vóór"} ${fmt(v.vervaldag)}</div>` : ""}${vordOpen(v) > 0.005 ? `<div><button class="btn sm ${S.betaal === v.id ? "" : "primary"}" style="margin-top:4px" data-act="betaal" data-id="${v.id}">Betalen</button></div>` : ""}` : ""}<div><button class="btn sm ghost bank-knop" style="margin-top:4px" data-act="bank-pdf" data-id="${v.id}" title="Vorderingsstaat + factuur in één pdf, om aan je bank te bezorgen (verbouwlening)">⤓ Voor de bank</button></div></td></tr>`).join("")}

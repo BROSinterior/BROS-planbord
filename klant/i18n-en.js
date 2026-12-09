@@ -6,6 +6,10 @@
    ===================================================================== */
 (function () {
   const exact = {
+    // 1.89 (script 077): budgetreserve
+    "Budgetreserve": "Budget reserve", "Een buffer naast je contractprijs voor onvoorziene werken. We factureren ze nooit: enkel meerwerken die jij goedkeurt, worden ermee verrekend. Wat overblijft, betaal je niet.": "A buffer next to your contract price for unforeseen works. We never invoice it: only extra work you approve is settled against it. Whatever is left, you don't pay.",
+    "Reserve": "Reserve", "vast bedrag": "fixed amount", "Gebruikt": "Used", "In voorstel": "Proposed", "wacht op je akkoord": "awaiting your approval", "Nog over": "Remaining", "Boven de reserve": "Above the reserve", "komt bovenop je budget": "comes on top of your budget",
+    "1 goedgekeurd meerwerk": "1 approved extra work", "nog geen meerwerk goedgekeurd": "no extra work approved yet",
     // 1.87 (script 076): oplevering en tevredenheid
     "Voorlopig opgeleverd": "Provisionally handed over", "Je project is voorlopig opgeleverd.": "Your project has been provisionally handed over.", "Hoe tevreden ben je?": "How satisfied are you?",
     "Alle punten van de oplevering zijn afgewerkt. Drie korte vragen — het duurt een halve minuut.": "All handover points have been completed. Three short questions — it takes half a minute.",
@@ -197,6 +201,15 @@
     [/Deze foto kan niet gelezen worden\./, "This photo cannot be read."], [/Foto uploaden mislukte: /, "Photo upload failed: "],
   ];
   const rules = [
+    // 1.89: budgetreserve
+    [/^(\s*)([\d.,]+) % van je contract(\s*)$/, "$1$2 % of your contract$3"], [/^(\s*)(\d+) % van de reserve(\s*)$/, "$1$2 % of the reserve$3"], [/^(\s*)(\d+) goedgekeurde meerwerken(\s*)$/, "$1$2 approved extra works$3"],
+    [/^(\s*)(\d+) % gebruikt(\s*)$/, "$1$2 % used$3"],
+    [/^(\s*)Totaal budget: (€.+?) contract \+ (€.+?) reserve = (€.+?) excl\. btw(\s*)$/, "$1Total budget: $2 contract + $3 reserve = $4 excl. VAT$5"],
+    [/^(\s*)Naast deze offerte voorzien we een budgetreserve van (€.+?) voor onvoorziene werken\. Die factureren we niet: enkel meerwerken die jij goedkeurt, worden ermee verrekend\.(\s*)$/, "$1Next to this quote we provide a budget reserve of $2 for unforeseen works. We don't invoice it: only extra work you approve is settled against it.$3"],
+    [/^(\s*)Dit voorstel geeft (€.+?) terug aan je budgetreserve\. Daarna is er nog (€.+?) over\.(\s*)$/, "$1This proposal returns $2 to your budget reserve. After that, $3 remains.$4"],
+    [/^(\s*)Je budgetreserve is al volledig gebruikt: dit meerwerk \((€.+?)\) komt bovenop je budget\.(\s*)$/, "$1Your budget reserve has been fully used: this extra work ($2) comes on top of your budget.$3"],
+    [/^(\s*)Dit meerwerk \((€.+?)\) valt binnen je budgetreserve\. Daarna is er nog (€.+?) over\.(\s*)$/, "$1This extra work ($2) fits within your budget reserve. After that, $3 remains.$4"],
+    [/^(\s*)Dit meerwerk \((€.+?)\) valt voor (€.+?) binnen je budgetreserve; (€.+?) komt bovenop je budget\.(\s*)$/, "$1This extra work ($2) is covered by your budget reserve for $3; $4 comes on top of your budget.$5"],
     // 1.86: deelbetalingen ("betaald € 1.000,00 op 05/11/2026", "nog open € 500,00", "Deels betaald, nog € 500,00 te betalen vóór …")
     [/^(\s*)betaald (€.+?) op (\d{2}\/\d{2}\/\d{4})(\s*)$/, "$1paid $2 on $3$4"], [/^(\s*)nog open (€.+)$/, "$1still open $2"],
     [/^(\s*)Deels betaald, nog (€.+?) te betalen( vóór (\d{2}\/\d{2}\/\d{4}))?(\s*)$/, (m, a, b, x, d, z) => a + "Partly paid, " + b + " still to pay" + (d ? " by " + d : "") + z],

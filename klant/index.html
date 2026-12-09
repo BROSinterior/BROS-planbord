@@ -113,6 +113,19 @@
   .bank-paneel { border-color: color-mix(in srgb, var(--ok, #2e7d4f) 30%, var(--line)); }
   .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; margin-bottom: 18px; }
   .kpi { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 14px 16px; box-shadow: var(--card); }
+  /* 1.89: budgetreserve */
+  .res-balk { display: flex; height: 12px; border-radius: 6px; background: var(--surface-2); overflow: hidden; margin: 2px 0 14px; }
+  .res-balk span { display: block; height: 100%; }
+  .res-balk .res-voorstel { background: repeating-linear-gradient(45deg, var(--warn) 0 4px, transparent 4px 8px); opacity: .6; }
+  .res-cijfers { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 12px; }
+  .res-cijfers > div { display: flex; flex-direction: column; gap: 2px; }
+  .res-cijfers > div > span { font-size: 12px; }
+  .res-cijfers b { font-size: 18px; font-variant-numeric: tabular-nums; }
+  .res-cijfers small { font-size: 12px; }
+  .res-lijst { margin: 14px 0 0; padding: 0; list-style: none; font-size: 13px; border-top: 1px solid var(--line); }
+  .res-lijst li { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; border-bottom: 1px solid var(--line); }
+  .res-impact { display: flex; gap: 10px; align-items: flex-start; font-size: 14px; }
+  .res-impact.res-ok { background: var(--ok-soft); } .res-impact.res-warn { background: var(--warn-soft); }
   .kpi .k { font-size: 12px; font-weight: 500; letter-spacing: 0; text-transform: none; color: var(--muted); }
   .kpi .v { font-family: var(--font-display); font-weight: 700; font-size: 24px; margin-top: 4px; letter-spacing: -.02em; }
   .empty { padding: 28px 18px; text-align: center; color: var(--muted); }
@@ -219,10 +232,10 @@
 <script src="../config.js?v=1.31.2"></script>
 <script src="../portaal-voorbeeld.js?v=1.51.0"></script>
 <script src="../agenda.js?v=1.42.0"></script>
-<script src="i18n-en.js?v=1.87.0"></script>
+<script src="i18n-en.js?v=1.89.0"></script>
 <script src="ontwerp.js?v=1.63.1"></script>
 <script src="../naservice-weergave.js?v=1.80.0"></script>
-<script src="portaal.js?v=1.87.0"></script>
+<script src="portaal.js?v=1.89.0"></script>
 <script src="naservice-klant.js?v=1.77.0"></script>
 <script src="oplevering-klant.js?v=1.85.0"></script>
 </body>

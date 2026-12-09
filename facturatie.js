@@ -464,7 +464,8 @@ async function msEdit(id, f, raw) {
   const goed = ["akkoord", "meerwerk", "minwerk"].includes(r.status); const ep = msVerkoopEP(r); let extra = null;
   if (goed && f === "eenheidsprijs") {
     // nieuwe kostprijs (bv. een andere aannemer): klantprijs behouden door de marge te herrekenen
-    if (v > 0 && ep > 0) { const m = Math.round((ep / v - 1) * MARGE_DEC) / MARGE_DEC; if (m >= -1 && m <= 10 && r2(v * (1 + m)) === ep) extra = { marge: m }; }
+    const epB = msBasisEP(r);   // 1.90: onze EP zonder commissie (de commissie op de post blijft dezelfde)
+    if (v > 0 && epB > 0) { const m = Math.round((epB / v - 1) * MARGE_DEC) / MARGE_DEC; if (m >= -1 && m <= 10 && r2(v * (1 + m)) === epB) extra = { marge: m }; }
     if (!extra && msVast(r)) return terug(`Post ${r.code} is goedgekeurd aan ${eur2(ep)} per ${r.eenheid}: die klantprijs ligt vast en kan met deze kostprijs niet behouden blijven. Een andere klantprijs gaat via meer- of minwerk (±).`);
     if (!extra && !confirm(`${r.code} ${r.omschrijving}\n\nDeze post is goedgekeurd aan ${eur2(ep)} per ${r.eenheid}. Met deze kostprijs kan die klantprijs niet behouden blijven — de klantprijs verandert. Doorgaan?`)) { render(); return; }
   }
@@ -719,7 +720,7 @@ function vFacturatie(p) {
           + (openL.length ? rij("Nog te betalen (verzonden)", som(openL, (v) => 1 - fBet(v))) : "")
           + (opg.length ? rij("Opgemaakt, nog niet verzonden", som(opg)) : ""); })()}
       <tr class="tot"><td colspan="4"><b>Nog te factureren (contract + meerwerk − gefactureerd/opgemaakt)</b></td><td class="r num"><b>${eur2(contract + meerwerk - gefact - open)}</b></td><td></td><td></td><td></td></tr></tbody></table></div></div>`;
-  return kpi + waarschuwing + finAfsluitingHtml(p, vs, calcs, contract + meerwerk - gefact - open) + grid + (typeof vAfPanel === "function" ? vAfPanel(p) : "") + klant;   // 1.49: facturen van aannemers (af-beheer.js, script 047)
+  return kpi + waarschuwing + finAfsluitingHtml(p, vs, calcs, contract + meerwerk - gefact - open) + (typeof cmPanelHtml === "function" ? cmPanelHtml(p, "facturatie") : "") + grid + (typeof vAfPanel === "function" ? vAfPanel(p) : "") + klant;   // 1.49: facturen van aannemers (af-beheer.js, script 047)
 }
 /* 1.87 (script 076): financiële afsluiting — zodra het project voorlopig opgeleverd is: per factuur betaald (op tijd of hoeveel
    dagen na de vervaldag, ook bij deelbetalingen), wat nog openstaat, wat nog op te maken of te factureren is, en de inhouding */
@@ -733,13 +734,15 @@ function finAfsluitingHtml(p, vs, calcs, nogTeFact) {
   const open = rijen.reduce((t, x) => t + x.b.open, 0); const opg = vs.filter(v => !vordLocked(v));
   const inh = typeof opOf === "function" ? opOf(p.id).reduce((t, o) => t + Number((o.betaling || {}).inhouding || 0), 0) : 0;
   const ok = open < 0.01 && !opg.length && nogTeFact < 0.5;
+  const rx = typeof msReserve === "function" ? msReserve(p.id) : null;   // 1.89: budgetreserve
+  const resAfsl = rx ? (rx.rest >= 0.005 ? `Budgetreserve: <b>${eur2(rx.gebruikt)}</b> van ${eur2(rx.bedrag)} gebruikt door meerwerken — <b>${eur2(rx.rest)}</b> van de reserve niet gebruikt (wordt niet gefactureerd; vermeld het gerust aan de klant).` : rx.rest <= -0.005 ? `Budgetreserve (${eur2(rx.bedrag)}) overschreden met <b>${eur2(-rx.rest)}</b> door goedgekeurde meerwerken.` : `Budgetreserve (${eur2(rx.bedrag)}) volledig gebruikt door goedgekeurde meerwerken.`) : "";
   const stand = (x) => x.v.status === "betaald" ? `<span class="pill ${x.laat > 0 ? "st-offerte" : "st-afgerond"}">${x.laat > 0 ? x.laat + " d te laat" : "op tijd"}</span>${x.laatste ? `<small class="muted" style="display:block">betaald ${esc(fmtLong(String(x.laatste).slice(0, 10)))}${x.b.bs.length > 1 ? " · " + x.b.bs.length + " betalingen" : ""}</small>` : ""}`
     : `<span class="pill ${x.laat > 0 ? "late" : "st-lopend"}">${x.b.deels ? "deels betaald" : "open"}${x.laat > 0 ? " · " + x.laat + " d over vervaldag" : ""}</span>`;
   return `<div class="panel fin-afsl" style="margin-bottom:16px"><div class="panel-head"><div><h3>Financiële afsluiting ${ok ? `<span class="pill st-afgerond">in orde</span>` : `<span class="pill st-offerte">nog op te volgen</span>`}</h3><div class="muted" style="font-size:12px;margin-top:2px">${p.restpunten_af_op ? "Alle opleverpunten afgewerkt op " + esc(fmtLong(p.restpunten_af_op)) + (p.fin_check_op ? " · gemeld aan de projectleider" : "") : "Het project is voorlopig opgeleverd; de controle wordt gemeld zodra alle restpunten afgewerkt zijn."}</div></div></div>
     <div class="tw"><table class="t"><thead><tr><th>Factuur</th><th class="num">Vervaldag</th><th class="r">Incl. btw</th><th class="r">Nog open</th><th>Betaling</th></tr></thead><tbody>
       ${rijen.map(x => `<tr><td><b class="num">${esc(x.v.factuurnummer || (x.v.nr === 0 ? "voorschot" : "#" + x.v.nr))}</b><small class="muted" style="display:block">${esc(x.v.omschrijving || VORD_SOORT[x.v.soort] || "")}</small></td><td class="num">${x.v.vervaldag ? esc(fmtLong(x.v.vervaldag)) : "—"}</td><td class="r num">${eur2(x.b.incl)}</td><td class="r num ${x.b.open > 0.009 ? "neg" : "muted"}">${x.b.open > 0.009 ? eur2(x.b.open) : "—"}</td><td>${stand(x)}</td></tr>`).join("") || `<tr><td colspan="5" class="muted">Nog geen verzonden facturen.</td></tr>`}</tbody>
       <tfoot><tr class="tot"><td colspan="3"><b>Nog te ontvangen</b></td><td class="r num"><b>${eur2(open)}</b></td><td></td></tr></tfoot></table></div>
-    ${opg.length || nogTeFact > 0.5 || inh > 0.01 ? `<div style="padding:8px 16px 12px;font-size:13px">${opg.length ? `<div>⚠ ${opg.length} factu${opg.length === 1 ? "ur staat" : "ren staan"} nog op <b>Op te maken</b>.</div>` : ""}${nogTeFact > 0.5 ? `<div>⚠ Volgens de meetstaat is nog <b>${eur2(nogTeFact)}</b> excl. btw niet gefactureerd (slotfactuur?).</div>` : ""}${inh > 0.01 ? `<div>Inhouding bij de oplevering: <b>${eur2(inh)}</b> — vrijgeven en factureren als alle punten afgewerkt zijn.</div>` : ""}</div>` : ""}</div>`;
+    ${opg.length || nogTeFact > 0.5 || inh > 0.01 ? `<div style="padding:8px 16px 12px;font-size:13px">${opg.length ? `<div>⚠ ${opg.length} factu${opg.length === 1 ? "ur staat" : "ren staan"} nog op <b>Op te maken</b>.</div>` : ""}${nogTeFact > 0.5 ? `<div>⚠ Volgens de meetstaat is nog <b>${eur2(nogTeFact)}</b> excl. btw niet gefactureerd (slotfactuur?).</div>` : ""}${inh > 0.01 ? `<div>Inhouding bij de oplevering: <b>${eur2(inh)}</b> — vrijgeven en factureren als alle punten afgewerkt zijn.</div>` : ""}</div>` : ""}${resAfsl ? `<div class="res-afsl" style="padding:8px 16px 12px;font-size:13px;border-top:1px solid var(--line)">${resAfsl}</div>` : ""}</div>`;
 }
 /* regels voor "de rest" van gekozen loten: lot-% als alle posten gelijk staan, anders per post */
 function restRegels(pid, soort, lots, calcs) {

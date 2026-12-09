@@ -18,7 +18,7 @@ const pvIngediend = (a) => !!a.ingediend_op;
 const pvRegelIndex = () => { const m = new Map(); Object.values(S.prijsaanvraag_regels || {}).forEach(r => m.set(r.aanvraag_id + "|" + r.post_id, r)); return m; };
 const pvPct = (v) => v.richtprijs_marge == null ? null : Math.round(Number(v.richtprijs_marge) * 1000) / 10;
 const pvSoort = (v) => v.richtprijs_marge == null ? "zonder prijzen" : `met onze prijzen (−${String(pvPct(v)).replace(".", ",")} %)`;
-const pvRicht = (r, marge) => { const k = msVerkoopEP(r); const v = r2(k * (1 - marge)); return v > 0 ? v : null; };
+const pvRicht = (r, marge) => { const k = msBasisEP(r); /* 1.90: zonder commissie */ const v = r2(k * (1 - marge)); return v > 0 ? v : null; };
 /* posten die nog geen kostprijs hebben en niet in een lopende prijsvraag zitten */
 function pvZonderKost(pid) {
   const lopend = pvOf(pid).filter(v => v.status !== "gegund");

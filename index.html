@@ -504,6 +504,28 @@
   .kpi-tile.money .v { font-size: 22px; }
   .rend { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-bottom: 14px; }
   .rend .panel { padding: 10px 14px; }
+  /* 1.89: budgetreserve */
+  .res-balk { display: flex; height: 12px; border-radius: 6px; background: var(--surface-2); overflow: hidden; margin: 2px 0 12px; }
+  .res-balk span { display: block; height: 100%; }
+  .res-balk .res-voorstel { background: repeating-linear-gradient(45deg, var(--warn) 0 4px, transparent 4px 8px); opacity: .6; }
+  .res-cijfers { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; }
+  .res-cijfers > div { display: flex; flex-direction: column; gap: 1px; }
+  .res-cijfers > div > span { font-size: 12px; }
+  .res-cijfers b { font-size: 17px; font-variant-numeric: tabular-nums; }
+  .res-cijfers small { font-size: 11.5px; }
+  .res-let { margin-top: 10px; font-size: 13px; }
+  /* 1.90: commissie */
+  .cm-tag { display: inline-block; margin-left: 4px; padding: 0 4px; border-radius: 4px; font-size: 10px; font-weight: 700; line-height: 15px; background: var(--accent-soft); color: var(--accent); vertical-align: 1px; cursor: help; }
+  .cm-rij + .cm-rij { border-top: 1px solid var(--line); margin-top: 14px; padding-top: 14px; }
+  .cm-kop { display: flex; justify-content: space-between; gap: 12px; align-items: flex-start; flex-wrap: wrap; margin-bottom: 10px; }
+  .cm-knoppen { display: flex; gap: 6px; }
+  .cm-betalingen { list-style: none; margin: 12px 0 0; padding: 0; font-size: 13px; border-top: 1px solid var(--line); }
+  .cm-betalingen li { display: flex; justify-content: space-between; gap: 10px; align-items: center; padding: 4px 0; border-bottom: 1px solid var(--line); }
+  .cm-lot { padding: 4px 0; border-bottom: 1px solid var(--line); }
+  .cm-lot summary { cursor: pointer; display: flex; gap: 8px; align-items: center; justify-content: space-between; }
+  .cm-post { display: flex; gap: 6px; padding: 3px 0 3px 22px; font-size: 13px; }
+  .cm-post > span { flex: 1; }
+  .res-ctl { display: flex; gap: 6px; align-items: center; flex-wrap: nowrap; font-size: 13px; white-space: nowrap; }
   .rend .k { font-size: 12px; letter-spacing: 0; text-transform: none; color: var(--muted); font-weight: 500; }
   .rend .v { font-family: var(--font-display); font-weight: 700; font-size: 20px; letter-spacing: -.02em; margin-top: 2px; font-variant-numeric: tabular-nums; }
   .rend .v.neg { color: var(--crit); } .rend .v.pos { color: var(--ok); }
@@ -1025,38 +1047,40 @@
 <div class="toast" id="toast" role="status"></div>
 <div class="loader" id="loader" aria-live="polite"><div class="logo"><i class="base"></i><i class="fill" id="loaderFill"></i></div><div class="pct" id="loaderPct">0%</div><div class="msg" id="loaderMsg">Even geduld…</div></div>
 <script src="vendor/supabase-2.45.4.js"></script>
-<script src="config.js?v=1.88.1"></script>
-<script src="postcodes.js?v=1.88.1"></script>
+<script src="config.js?v=1.90.0"></script>
+<script src="postcodes.js?v=1.90.0"></script>
 <!-- 1.72: modules.js laadt deze onderdelen pas wanneer je ze opent (en anders kort na het opstarten):
      tekenmodule (tabblad Plannen): vendor/dxf-parser.js, symbolen.js, tekenen.js + plan2cad.js — niet verwijderen
      renders: renders.js · Excel: jszip, meetstaat-export.js, meetstaat-import.js -->
-<script src="modules.js?v=1.88.1"></script>
-<script src="agenda.js?v=1.88.1"></script>
-<script src="afspraken.js?v=1.88.1"></script>
-<script src="kp-beheer.js?v=1.88.1"></script>
-<script src="pv-beheer.js?v=1.88.1"></script>
-<script src="af-beheer.js?v=1.88.1"></script>
-<script src="deb-beheer.js?v=1.88.1"></script>
-<script src="verantwoordelijken.js?v=1.88.1"></script>
-<script src="yuki-beheer.js?v=1.88.1"></script>
-<script src="wacht.js?v=1.88.1"></script>
-<script src="navigatie.js?v=1.88.1"></script>
-<script src="mijnwerk.js?v=1.88.1"></script>
-<script src="uren-week.js?v=1.88.1"></script>
-<script src="fin-planning.js?v=1.88.1"></script>
-<script src="vergaderingen.js?v=1.88.1"></script>
-<script src="todo.js?v=1.88.1"></script>
-<script src="ontwerp.js?v=1.88.1"></script>
+<script src="modules.js?v=1.90.0"></script>
+<script src="agenda.js?v=1.90.0"></script>
+<script src="afspraken.js?v=1.90.0"></script>
+<script src="kp-beheer.js?v=1.90.0"></script>
+<script src="pv-beheer.js?v=1.90.0"></script>
+<script src="af-beheer.js?v=1.90.0"></script>
+<script src="deb-beheer.js?v=1.90.0"></script>
+<script src="verantwoordelijken.js?v=1.90.0"></script>
+<script src="yuki-beheer.js?v=1.90.0"></script>
+<script src="wacht.js?v=1.90.0"></script>
+<script src="navigatie.js?v=1.90.0"></script>
+<script src="mijnwerk.js?v=1.90.0"></script>
+<script src="uren-week.js?v=1.90.0"></script>
+<script src="fin-planning.js?v=1.90.0"></script>
+<script src="vergaderingen.js?v=1.90.0"></script>
+<script src="todo.js?v=1.90.0"></script>
+<script src="ontwerp.js?v=1.90.0"></script>
 <!-- 1.72: app.js opgesplitst — deze drie horen erbij en laden vóór app.js -->
-<script src="meetstaat.js?v=1.88.1"></script>
-<script src="werf.js?v=1.88.1"></script>
-<script src="facturatie.js?v=1.88.1"></script>
-<script src="productie.js?v=1.88.1"></script>
-<script src="oplevering.js?v=1.88.1"></script>
-<script src="naservice-weergave.js?v=1.88.1"></script>
-<script src="naservice.js?v=1.88.1"></script>
-<script src="info-weergave.js?v=1.88.1"></script>
-<script src="arbeiders.js?v=1.88.1"></script>
-<script src="app.js?v=1.88.1"></script>
+<script src="meetstaat.js?v=1.90.0"></script>
+<script src="werf.js?v=1.90.0"></script>
+<script src="facturatie.js?v=1.90.0"></script>
+<script src="reserve.js?v=1.90.0"></script>
+<script src="commissie.js?v=1.90.0"></script>
+<script src="productie.js?v=1.90.0"></script>
+<script src="oplevering.js?v=1.90.0"></script>
+<script src="naservice-weergave.js?v=1.90.0"></script>
+<script src="naservice.js?v=1.90.0"></script>
+<script src="info-weergave.js?v=1.90.0"></script>
+<script src="arbeiders.js?v=1.90.0"></script>
+<script src="app.js?v=1.90.0"></script>
 </body>
 </html>
