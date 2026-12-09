@@ -1,5 +1,5 @@
 /* =====================================================================
-   BROS Planbord — commissies op de meetstaat (v1.90, script 078). Geladen vóór app.js. Enkel voor beheer.
+   BROS Planbord — commissies op de meetstaat (v1.90, script 078; v1.91 portaal + mail, script 079). Geladen vóór app.js. Enkel voor beheer.
    Een project via een externe partij: een commissie (% van de klantprijs of een vast bedrag) op alle posten of een selectie.
    - De commissie zit onzichtbaar in de klantprijs (klant-EP = onze EP / (1 − commissie)); de databank verdeelt en herrekent
      (commissie_herreken) bij elke wijziging. Posten met klantakkoord of in een open voorstel liggen vast.
@@ -45,6 +45,14 @@ function cmBereik(c) {
 }
 const cmTag = (r) => `<span class="cm-tag" title="Inclusief ${nl(Number(r.commissie) * 100, 2)} % commissie (${eur2(msCommissie(r))}) — niet in de marge">C</span>`;
 
+/** 1.91 (script 079): ziet de partner dit in een portaal? */
+function cmPortaal(c) {
+  const k = c.contact_id && S.contacten[c.contact_id];
+  if (!k) return `<div class="cm-portaal muted">Geen contact gekoppeld: de partner ziet de commissie niet in een portaal en krijgt geen mail.</div>`;
+  if (k.user_id) return `<div class="cm-portaal" style="color:var(--ok)">✓ ${esc(k.naam)} ziet deze commissie in het portaal${k.email ? " en krijgt een mail bij elke uitbetaling" : ""} (enkel de eigen cijfers, geen posten of prijzen).</div>`;
+  if (!k.email) return `<div class="cm-portaal muted">${esc(k.naam)} heeft geen e-mailadres: geen portaal en geen mails.</div>`;
+  return `<div class="cm-portaal"><span class="muted">${esc(k.naam)} heeft nog geen portaaltoegang.</span> ${typeof driveReady === "function" && driveReady() ? `<button class="btn sm ghost" type="button" data-act="portaal-invite" data-cid="${k.id}" data-pid="${c.project_id}" data-rol="aannemer">Portaal-toegang geven</button>` : ""}</div>`;
+}
 /** paneel: in de meetstaat (instellen) en bij facturatie (opvolging) */
 function cmPanelHtml(p, plaats) {
   if (!cmOk() || S.msKlant) return "";
@@ -53,6 +61,7 @@ function cmPanelHtml(p, plaats) {
   const rij = (c) => { const s = cmStand(c);
     return `<div class="cm-rij"><div class="cm-kop"><div><b>${esc(cmNaam(c))}</b><small class="muted" style="display:block">${c.soort === "pct" ? nl(Number(c.waarde), Number(c.waarde) % 1 ? 2 : 0) + " % van de klantprijs" : "vast bedrag " + eur2(c.waarde)} · ${esc(cmBereik(c))} · ${s.n} post${s.n === 1 ? "" : "en"}</small></div>
         <div class="cm-knoppen"><button class="btn sm ghost" type="button" data-cm="bewerk" data-id="${c.id}">Bewerken</button><button class="btn sm" type="button" data-cm="betaal" data-id="${c.id}">Uitbetaling</button></div></div>
+      ${cmPortaal(c)}
       <div class="res-cijfers cm-cijfers">
         <div><span class="muted">Commissie</span><b>${eur2(s.totaal)}</b><small class="muted">in de klantprijs</small></div>
         <div><span class="muted">Gefactureerd</span><b>${eur2(s.gefact)}</b><small class="muted">aan de klant</small></div>
@@ -129,13 +138,19 @@ function cmBetaalForm(cid) {
       <div class="field"><label for="cmb_datum">Datum</label><input id="cmb_datum" name="datum" type="date" value="${todayIso}" required></div>
       <div class="field"><label for="cmb_bedrag">Bedrag (€ excl. btw)</label><input id="cmb_bedrag" name="bedrag" inputmode="decimal" autocomplete="off" value="${s.teBetalen > 0.005 ? getalVeld(s.teBetalen) : ""}" required></div>
       <div class="field span2"><label for="cmb_oms">Omschrijving</label><input id="cmb_oms" name="omschrijving" placeholder="bv. factuur partner 2026-031"></div>
+      ${(() => { const k = c.contact_id && S.contacten[c.contact_id]; return k && k.email ? `<div class="field span2 muted" style="font-size:13px">${esc(k.naam)} krijgt na het bewaren een korte mail met het bedrag en de stand.</div>` : ""; })()}
       <div class="field span2 muted" style="font-size:13px">Nu verschuldigd: <b>${eur2(s.verschuldigd)}</b> · al uitbetaald: <b>${eur2(s.uitbetaald)}</b> · totale commissie: ${eur2(s.totaal)}</div></div>`, {
     saveLabel: "Bewaren",
     onSave: async () => {
       const f = $("#mform"); const b = leesGetal(f.querySelector("#cmb_bedrag").value);
       if (b == null || Number.isNaN(b) || Math.abs(b) < 0.005) { toast("Geef het uitbetaalde bedrag."); return false; }
-      try { await dbInsert("commissie_betalingen", { commissie_id: cid, datum: f.querySelector("#cmb_datum").value || todayIso, bedrag: r2(b), omschrijving: f.querySelector("#cmb_oms").value.trim() }); } catch (e) { return false; }
-      toast("Uitbetaling bewaard");
+      let rij; try { rij = await dbInsert("commissie_betalingen", { commissie_id: cid, datum: f.querySelector("#cmb_datum").value || todayIso, bedrag: r2(b), omschrijving: f.querySelector("#cmb_oms").value.trim() }); } catch (e) { return false; }
+      // 1.91: de partner krijgt een korte mail met de stand (als hij een e-mailadres heeft)
+      const k = c.contact_id && S.contacten[c.contact_id];
+      if (k && k.email && typeof driveReady === "function" && driveReady()) {
+        try { const j = await driveCall("commissiemail", { id: rij.id }); toast(j && j.naar && j.naar.length ? `Uitbetaling bewaard — ${k.naam} kreeg een mail` : "Uitbetaling bewaard", 5000); }
+        catch (e) { toast("Uitbetaling bewaard, maar de mail aan de partner lukte niet: " + e.message, 7000); }
+      } else toast("Uitbetaling bewaard");
     },
   });
 }

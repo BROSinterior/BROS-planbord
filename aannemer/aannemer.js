@@ -53,7 +53,7 @@ async function loadAll() {
       if (r.error) { if (opt) return []; throw new Error(v + ": " + r.error.message); }
       all = all.concat(r.data || []); if (!r.data || r.data.length < PAGE) return all;
     } };
-  const [me, projecten, vs, plannen, verslagen, documenten, planning, planTaken, taken, aanvragen, aanvraagPosten, vragen, team, ik, meetstaat, prijzenMs, fasen, loten, inst, pvProj, afspraken, facturen, taakPunten, meerwerk, nsPunten, nsTijdlijn, klantinfo] = await Promise.all([
+  const [me, projecten, vs, plannen, verslagen, documenten, planning, planTaken, taken, aanvragen, aanvraagPosten, vragen, team, ik, meetstaat, prijzenMs, fasen, loten, inst, pvProj, afspraken, facturen, taakPunten, meerwerk, nsPunten, nsTijdlijn, klantinfo, commissies, cmBetalingen] = await Promise.all([
     sb.from("profiles").select("id,name,email,role").eq("id", S.session.user.id).maybeSingle().then(r => r.data),
     q("aan_project"), q("aan_vaststellingen"), q("aan_werfplannen"), q("aan_werfverslagen"), q("aan_documenten"), q("aan_planning"), q("aan_planning_taken"),
     q("aan_taken"), q("aan_prijsaanvragen"), q("aan_prijsaanvraag_posten"), q("aan_vragen"), q("klant_team", "*", true), q("klant_ik", "*", true), q("aan_meetstaat", "*", true), q("aan_meetstaat_prijzen", "*", true),
@@ -66,13 +66,14 @@ async function loadAll() {
     q("aan_meerwerk", "*", true),        // 1.76: goedgekeurd meer-/minderwerk (script 068), zonder prijzen
     q("aan_naservice_punten", "*", true), q("aan_naservice_tijdlijn", "*", true),   // 1.77: naservice (script 069)
     q("aan_klantinfo", "*", true),   // 1.80: tabblad Info — werfadres en klantgegevens (script 071)
+    q("mijn_commissies", "*", true), q("mijn_commissie_betalingen", "*", true),   // 1.91: commissie van een aanbrenger (script 079)
   ]);
   pvProj.filter(x => !projecten.some(p => p.id === x.id)).forEach(x => projecten.push({ id: x.id, nummer: x.nummer, gemeente: x.gemeente, klant: "", naam: "", kandidaat: true, mijn_loten: [] }));
   S.me = me; S.voorbeeldFout = false;
   if (VB.rol) { const vb = await VB.laad(sb); if (vb && me && me.role === "beheer") { S.me = { ...me, role: "aannemer", name: vb.naam }; VB.balk(); } else S.voorbeeldFout = true; }
   S.data = { projecten: projecten.sort((a, b) => (b.nummer || "").localeCompare(a.nummer || "")), vs: vs.sort((a, b) => (b.nr || 0) - (a.nr || 0)), plannen: plannen.sort((a, b) => (a.volgorde || 0) - (b.volgorde || 0)),
     taakPunten, verslagen: verslagen.sort((a, b) => (b.nr || 0) - (a.nr || 0)), documenten, planning, planTaken, taken, aanvragen: aanvragen.sort((a, b) => (b.created_at || "").localeCompare(a.created_at || "")), aanvraagPosten, vragen: vragen.sort((a, b) => (b.created_at || "").localeCompare(a.created_at || "")),
-    nsPunten, nsTijdlijn, klantinfo: klantinfo || [], afspraken, facturen, meerwerk: (meerwerk || []).sort((a, b) => (b.beslist_op || "").localeCompare(a.beslist_op || "")), team, ik, meetstaat, prijzenMs, fasen: fasen.filter(f => f.actief !== false).sort((a, b) => a.nr - b.nr), loten: Object.fromEntries(loten.map(l => [l.nr, l])), inst };
+    commissies: commissies || [], cmBetalingen: cmBetalingen || [], nsPunten, nsTijdlijn, klantinfo: klantinfo || [], afspraken, facturen, meerwerk: (meerwerk || []).sort((a, b) => (b.beslist_op || "").localeCompare(a.beslist_op || "")), team, ik, meetstaat, prijzenMs, fasen: fasen.filter(f => f.actief !== false).sort((a, b) => a.nr - b.nr), loten: Object.fromEntries(loten.map(l => [l.nr, l])), inst };
   // 1.46: met meer dan één project start het portaal op de projectenlijst (S.project = null); met één project meteen dat project
   if (S.project && !projecten.some(p => p.id === S.project)) { S.project = null; S.detail = null; S.aanvraag = null; }
   if (!S.project && projecten.length === 1) S.project = projecten[0].id;
@@ -117,6 +118,12 @@ function vInfo(p) {
   const k = D().klantinfo.find(x => x.project_id === p.id); if (!k || typeof INFO !== "object") return vOverzicht(p);
   return `<h1 style="margin-bottom:12px">Info</h1>${INFO.kaart({ ...k, contacten: k.contacten || [] })}`;
 }
+/* ---------- 1.91 (script 079): de commissie van een aanbrenger ---------- */
+function renderCommissie() {
+  $("#app").innerHTML = `<header class="top"><div class="top-in"><div class="brand"><span class="mark">BROS</span><span class="name">Aannemersportaal</span></div>
+      <div class="who"><span>${esc(S.me?.name || "")}</span>${D().projecten.length ? `<button class="btn sm" data-act="commissie">‹ Projecten</button>` : ""}<button class="btn ghost sm" data-act="vernieuw" title="Vernieuwen">↻<span class="hide-sm"> Vernieuwen</span></button><button class="btn ghost sm" data-act="logout">Uitloggen</button></div></div></header>
+    <main>${CMP.html(D().commissies, D().cmBetalingen)}</main>`;
+}
 /* ---------- weergave ---------- */
 function render() {
   if (!S.session) return renderLogin();
@@ -124,6 +131,7 @@ function render() {
   if (!S.ready) { $("#app").innerHTML = S.loadError ? `<div class="login"><div class="card"><h1>Even geen verbinding</h1><p>${esc(S.loadError)}</p><button class="btn primary" onclick="location.reload()">Opnieuw proberen</button></div></div>` : `<div class="loading">Je portaal wordt geladen…</div>`; return; }
   if (S.voorbeeldFout) { $("#app").innerHTML = VB.foutHtml("Aannemersportaal"); return; }
   if (S.me && S.me.role !== "aannemer") { $("#app").innerHTML = `<div class="login"><div class="card"><div class="brand" style="margin-bottom:14px"><span class="mark">BROS</span><span class="name">Aannemersportaal</span></div><h1>Dit is het aannemersportaal</h1><p>Je bent ingelogd als ${S.me.role === "klant" ? "klant" : "teamlid"} (${esc(S.me.email || "")}).</p><p><a class="btn primary" href="${S.me.role === "klant" ? "../klant/" : "../"}">${S.me.role === "klant" ? "Naar het klantenportaal" : "Naar het Planbord"}</a> <button class="btn ghost" data-act="logout">Uitloggen</button></p></div></div>`; return; }
+  if (typeof CMP === "object" && (D().commissies || []).length && (S.cmPagina || !D().projecten.length)) return renderCommissie();   // 1.91: aanbrenger
   if (!D().projecten.length) { $("#app").innerHTML = `<div class="login"><div class="card"><div class="brand" style="margin-bottom:14px"><span class="mark">BROS</span><span class="name">Aannemersportaal</span></div><h1>Nog geen project gekoppeld</h1><p>Je login werkt, maar er is nog geen project aan je gekoppeld. Laat het ons weten via ${esc(D().inst.contact_email || "info@bros.be")}.</p><p><button class="btn ghost" data-act="logout">Uitloggen</button></p></div></div>`; return; }
   if (!P()) { renderHome(); return navBewaar(); }
   const p = P(); const vs = vsOf(p.id);
@@ -133,7 +141,7 @@ function render() {
   if (p.kandidaat) S.tab = "prijzen";
   const tabs = p.kandidaat ? [["prijzen", "Prijsaanvragen" + badge(nPa)]] : [["overzicht", "Overzicht"], ...(typeof INFO === "object" && D().klantinfo.some(x => x.project_id === p.id) ? [["info", "Info"]] : []), ["werf", "Werfpunten" + badge(nOpen)], ...(typeof nsAanTab === "function" ? nsAanTab(p, badge) : []), ["prijzen", "Prijsaanvragen" + badge(nPa)], ...(msOf(p.id).length || mpOf(p.id).length ? [["meetstaat", "Meetstaat" + badge(mpOf(p.id).filter(m => m.status === "gedeeld").length)]] : []), ["facturen", "Facturen" + badge(nAf)], ["plannen", "Plannen"], ["documenten", "Documenten"], ["planning", "Planning"], ["vragen", "Vragen" + badge(nTk)], ["team", "Wie is wie"]];
   $("#app").innerHTML = `<header class="top"><div class="top-in"><div class="brand"><span class="mark">BROS</span><span class="name">Aannemersportaal</span></div>
-      <div class="who"><span>${esc(S.me?.name || "")}</span><button class="btn ghost sm" data-act="vernieuw" title="Vernieuwen">↻<span class="hide-sm"> Vernieuwen</span></button><button class="btn sm ${S.hulp ? "primary" : ""}" data-act="hulp">Hulp</button><button class="btn ghost sm" data-act="logout">Uitloggen</button></div></div>
+      <div class="who"><span>${esc(S.me?.name || "")}</span>${typeof CMP === "object" ? CMP.knop(D().commissies, false) : ""}<button class="btn ghost sm" data-act="vernieuw" title="Vernieuwen">↻<span class="hide-sm"> Vernieuwen</span></button><button class="btn sm ${S.hulp ? "primary" : ""}" data-act="hulp">Hulp</button><button class="btn ghost sm" data-act="logout">Uitloggen</button></div></div>
     ${D().projecten.length > 1 ? `<div class="projbar"><button class="terug" data-act="home">‹ Alle projecten <span class="muted">(${D().projecten.length})</span></button><span class="pt">${esc(p.nummer || "")}${p.nummer ? " · " : ""}${projTitel(p)}</span></div>` : ""}
     <nav class="tabs">${tabs.map(([k, l]) => `<button class="${S.tab === k && !S.hulp ? "on" : ""}" data-tab="${k}">${l}</button>`).join("")}</nav></header>
     <main>${S.hulp ? vHulp() : (({ overzicht: vOverzicht, werf: vWerf, prijzen: vPrijzen, meetstaat: vMeetstaat, facturen: vFacturen, plannen: vPlannen, documenten: vDocumenten, naservice: (typeof vNaserviceAan === "function" ? vNaserviceAan : vOverzicht), info: vInfo, planning: vPlanning, vragen: vVragen, team: vTeam })[S.tab] || vOverzicht)(p)}</main>`;
@@ -212,7 +220,7 @@ function renderHome() {
   const samen = [tot.open ? `${tot.open} open werfpunt${tot.open === 1 ? "" : "en"}${tot.laat ? ` (${tot.laat} te laat)` : ""}` : "", tot.tk ? `${tot.tk} actiepunt${tot.tk === 1 ? "" : "en"}` : "", tot.pa ? `${tot.pa} prijsaanvra${tot.pa === 1 ? "ag" : "gen"} nog in te dienen` : ""].filter(Boolean);
   const sectie = (titel, lijst) => lijst.length ? `<h2 style="margin:22px 0 10px">${titel}</h2><div class="pcards">${lijst.map(projKaart).join("")}</div>` : "";
   $("#app").innerHTML = `<header class="top"><div class="top-in"><div class="brand"><span class="mark">BROS</span><span class="name">Aannemersportaal</span></div>
-      <div class="who"><span>${esc(S.me?.name || "")}</span><button class="btn ghost sm" data-act="vernieuw" title="Vernieuwen">↻<span class="hide-sm"> Vernieuwen</span></button><button class="btn sm ${S.hulp ? "primary" : ""}" data-act="hulp">Hulp</button><button class="btn ghost sm" data-act="logout">Uitloggen</button></div></div></header>
+      <div class="who"><span>${esc(S.me?.name || "")}</span>${typeof CMP === "object" ? CMP.knop(D().commissies, false) : ""}<button class="btn ghost sm" data-act="vernieuw" title="Vernieuwen">↻<span class="hide-sm"> Vernieuwen</span></button><button class="btn sm ${S.hulp ? "primary" : ""}" data-act="hulp">Hulp</button><button class="btn ghost sm" data-act="logout">Uitloggen</button></div></div></header>
     <main>${S.hulp ? vHulp() : `<div class="hero"><div class="eyebrow">Je projecten bij BROS</div><h1>Dag ${esc(voornaam())}</h1>
       <p class="lead">Kies een project: per project vind je de werfpunten, actiepunten, prijsaanvragen, plannen en documenten.${samen.length ? ` In totaal staan er ${samen.join(", ")} voor je klaar.` : ""}</p></div>
       ${ps.length > 1 || teDoen().length ? teDoenHtml() : ""}
@@ -868,6 +876,7 @@ document.addEventListener("click", async (e) => {
   const el = e.target.closest("[data-tab],[data-act]"); if (!el) return; const d = el.dataset;
   if (d.tab) { if (S.fForm && d.tab !== "facturen" && !confirm("Je factuur is nog niet verstuurd. Toch weggaan?")) return; S.tab = d.tab; S.detail = null; S.aanvraag = null; S.hulp = false; if (d.tab !== "facturen") { S.fForm = null; S.fBestand = null; } render(); return; }
   if (d.act === "logout") sb.auth.signOut().then(() => location.reload());
+  if (d.act === "commissie") { S.cmPagina = !S.cmPagina; S.hulp = false; render(); window.scrollTo({ top: 0 }); return; }   // 1.91
   if (d.act === "home") { S.nieuw.forEach(f => URL.revokeObjectURL(f.url)); S.nieuw = []; S.opm = ""; S.project = null; S.detail = null; S.aanvraag = null; S.hulp = false; S.fForm = null; S.fBestand = null; render(); return; }
   if (d.act === "proj") { S.hulp = false; S.fForm = null; S.fBestand = null; projectOpenen(d.id, d.t); return; }
   // 1.49: hulp, vernieuwen, 'Te doen' en facturen

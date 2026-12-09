@@ -2,6 +2,19 @@
 
 De nieuwste versie staat bovenaan. (Vanaf 1.48 houdt `version.json` enkel de laatste versie bij; het Planbord vraagt dat bestand elke 5 minuten op.)
 
+## 1.91.0 — 2026-12-09 (databasescript 079, nieuw drive/Code.gs online zetten, pushen)
+
+**De aanbrenger ziet zijn commissie in zijn portaal.**
+- **Enkel de eigen cijfers per project:** % of vast bedrag, voorzien, gefactureerd aan de klant, verdiend (naargelang de klant betaalt), uitbetaald en nog te goed, met de lijst van uitbetalingen. Nooit posten, prijzen of marges.
+- **Waar:** in het aannemersportaal (of klantenportaal) waarmee de partner inlogt.
+  - Is de partner aan geen enkel project gekoppeld, dan opent het portaal meteen op de commissiepagina.
+  - Anders staat er een knop *Commissie* in de kopbalk.
+- **In het Planbord** (paneel Commissie): je ziet of de partner dit in een portaal ziet. Zonder login staat er de knop *Portaal-toegang geven*; die uitnodiging zegt dat de partner enkel zijn commissie ziet.
+- **Mail bij elke uitbetaling:** een korte mail aan de partner met het bedrag en de stand (verdiend, uitbetaald, nog te goed), met een link naar het portaal. Eén keer per uitbetaling.
+- **Eén rekenregel:** de functie `commissie_stand` in de databank rekent hetzelfde als het Planbord (getest, ook met herschaalde facturen).
+- **Databasescript `sql/079_commissie_portaal.sql`:** controle `2 | 1 | 79`. **Drive-script:** nieuwe acties `commissiemail` en de uitnodiging 'enkel commissie' — Code.gs opnieuw plakken en een nieuwe versie implementeren.
+- **Tests:** `tests/t91.py`, `tests/t91_gs.js`.
+
 ## 1.90.0 — 2026-12-09 (databasescript 078, pushen)
 
 **Commissie op de meetstaat** voor projecten die via een externe partij binnenkomen. Enkel voor beheer.

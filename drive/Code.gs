@@ -73,6 +73,7 @@ function doPost(e) {
     if (body.action === "kasticketmail") return json(kasticketMail(body));   // 1.80: goedgekeurd kasticket meteen naar Yuki (beheer)
     if (body.action === "share") return json(portaalShare(body));
     if (body.action === "notitiemail") return json(notitieMail(body));
+    if (body.action === "commissiemail") return json(commissieMail(body));   // 1.91 (script 079): uitbetaling van een commissie → mail aan de partner
     if (body.action === "ontwerpmail") return json(ontwerpMail(body));   // 1.63 (script 059): ontwerpronde gepubliceerd → mail aan de klant(en) met portaaltoegang
     if (body.action === "assistentmail") return json(assistentMail(body));   // vanuit de Edge Function (secret), melding aan de verantwoordelijke
     if (body.action === "werfverslagmail") return json(werfverslagMail(body));
@@ -404,6 +405,15 @@ function portaalInvite(body) {
   let r; try { r = portaalLink(email, naam, contactId, rol); } catch (e) { return { ok: false, error: String(e.message || e) }; }
   const link = r.link, userId = r.userId, bestaand = r.bestaand;
   const aanhef = naam ? "Beste " + naam : "Beste";
+  if (rol === "aannemer" && body.commissie) {   // 1.91 (script 079): een aanbrenger ziet enkel zijn commissie
+    const tekstC = aanhef + ",\n\nBROS geeft je toegang tot je persoonlijke portaal. Daar volg je de commissie van de projecten die je bij ons aanbracht: wat er voorzien is, wat je verdiend hebt naargelang de klant betaalt, en wat al uitbetaald is.\n\nKies je wachtwoord via deze link:\n" + link + "\n\nDaarna log je altijd in op " + PORTAAL.URL_AANNEMER + " met je e-mailadres en wachtwoord.\nDe link hierboven is beperkt geldig; is hij vervallen, klik dan op het portaal op \"Wachtwoord vergeten\".\n\nMet vriendelijke groeten,\n" + wie.name + " — BROS";
+    const htmlC = "<div style=\"font-family:Helvetica,Arial,sans-serif;font-size:15px;line-height:1.5;color:#1B1E1C\"><p>" + H(aanhef) + ",</p><p>BROS geeft je toegang tot je persoonlijke <b>portaal</b>. Daar volg je de commissie van de projecten die je bij ons aanbracht: wat er voorzien is, wat je verdiend hebt naargelang de klant betaalt, en wat al uitbetaald is.</p>"
+      + "<p style=\"margin:24px 0\"><a href=\"" + link + "\" style=\"background:#1B1E1C;color:#fff;text-decoration:none;padding:12px 20px;border-radius:8px;font-weight:600;display:inline-block\">Kies je wachtwoord</a></p>"
+      + "<p>Daarna log je altijd in op <a href=\"" + PORTAAL.URL_AANNEMER + "\">" + PORTAAL.URL_AANNEMER + "</a> met je e-mailadres en wachtwoord.<br><span style=\"color:#767D78;font-size:13px\">De knop hierboven is beperkt geldig; is hij vervallen, klik dan op het portaal op \"Wachtwoord vergeten\".</span></p>"
+      + "<p>Met vriendelijke groeten,<br>" + H(wie.name) + " — BROS</p></div>";
+    portaalMail(email, "Je commissie bij BROS — toegang tot je portaal", tekstC, htmlC);
+    return { ok: true, bestaand: bestaand, user_id: userId };
+  }
   if (rol === "aannemer") {
     const tekstA = aanhef + ",\n\nBROS geeft je toegang tot het aannemersportaal. Daar vind je per project de werfpunten die aan jou toegewezen zijn (met foto's en plannen), de werfverslagen, de documenten die we delen en de prijsaanvragen die we je sturen. Werfpunten meld je er als opgelost, met een bewijsfoto.\n\nKies je wachtwoord via deze link:\n" + link + "\n\nDaarna log je altijd in op " + PORTAAL.URL_AANNEMER + " met je e-mailadres en wachtwoord. Op de werf gebruik je dezelfde login in de werfmodus (" + PORTAAL.URL_AANNEMER.replace(/aannemer\/?$/, "werf/") + "), die ook zonder bereik werkt.\nDe link hierboven is beperkt geldig; is hij vervallen, klik dan op het portaal op \"Wachtwoord vergeten\".\n\nMet vriendelijke groeten,\n" + wie.name + " — BROS";
     const htmlA = "<div style=\"font-family:Helvetica,Arial,sans-serif;font-size:15px;line-height:1.5;color:#1B1E1C\"><p>" + H(aanhef) + ",</p><p>BROS geeft je toegang tot het <b>aannemersportaal</b>. Daar vind je per project de werfpunten die aan jou toegewezen zijn (met foto's en plannen), de werfverslagen, de documenten die we delen en de prijsaanvragen die we je sturen. Werfpunten meld je er als opgelost, met een bewijsfoto.</p>"
@@ -1873,6 +1883,37 @@ function notitieMail(body) {
   const tekst = "Beste,\n\nHierbij het verslag " + (n.titel || "") + " (" + datum + ").\n\n" + (n.inhoud || "") + (taken.length ? "\n\nActiepunten:\n" + taken.map(t => t.bundel ? (punten[t.id] || []).map(x => "- " + x.tekst + (t.assignee && namen[t.assignee] ? " (" + namen[t.assignee] + ")" : "")).join("\n") : "- " + t.titel + (t.assignee && namen[t.assignee] ? " (" + namen[t.assignee] + ")" : "")).filter(Boolean).join("\n") : "") + "\n\nOok in je portaal: " + PORTAAL.URL + "\n\n" + wie.name + " — BROS";
   const naar = []; klanten.forEach(c => { portaalMail(c.email, "Verslag: " + (n.titel || SOORT[n.soort]) + " · " + datum, tekst.replace("Beste,", "Beste " + c.naam + ","), html.replace("Beste,", "Beste " + String(c.naam).replace(/</g, "&lt;") + ",")); naar.push(c.email); });
   return { ok: true, naar: naar };
+}
+/** 1.91 (script 079): een uitbetaling van een commissie geregistreerd (beheer) → korte mail aan de partner met de stand. Eén keer per uitbetaling. */
+function commissieMail(body) {
+  const wie = caller(body.token, true);
+  const b = (pbAdmin("/rest/v1/commissie_betalingen?id=eq." + uuid(body.id) + "&select=*", "get") || [])[0];
+  if (!b) return { ok: false, error: "Uitbetaling niet gevonden." };
+  const c = (pbAdmin("/rest/v1/commissies?id=eq." + b.commissie_id + "&select=*", "get") || [])[0];
+  if (!c) return { ok: false, error: "Commissie niet gevonden." };
+  const k = c.contact_id ? (pbAdmin("/rest/v1/contacten?id=eq." + c.contact_id + "&select=naam,contactpersoon,email,user_id", "get") || [])[0] : null;
+  if (!k || !k.email) return { ok: true, naar: [], overgeslagen: "geen e-mailadres" };
+  if (!eenmalig("cmbet:" + b.id, 21600)) return { ok: true, al: true, naar: [] };
+  const p = (pbAdmin("/rest/v1/projecten?id=eq." + c.project_id + "&select=nummer,klant,naam", "get") || [])[0] || {};
+  const s = (pbAdmin("/rest/v1/rpc/commissie_stand", "post", { p_id: c.id }) || [])[0] || {};
+  let url = "";
+  if (k.user_id) { const pr = (pbAdmin("/rest/v1/profiles?id=eq." + k.user_id + "&select=role,active", "get") || [])[0]; if (pr && pr.active !== false) url = pr.role === "klant" ? PORTAAL.URL : pr.role === "aannemer" ? PORTAAL.URL_AANNEMER : ""; }
+  const eur = (n) => "€ " + Number(n || 0).toLocaleString("nl-BE", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const d = (x) => String(x || "").slice(0, 10).split("-").reverse().join("/");
+  const proj = (p.klant || "") + (p.naam && p.naam !== p.klant ? " · " + p.naam : "");
+  const tegoed = Math.max(0, Math.round((Number(s.verschuldigd || 0) - Number(s.uitbetaald || 0)) * 100) / 100);
+  const aanhef = "Beste " + (k.contactpersoon || k.naam || "");
+  const rijen = [["Voorzien", s.totaal], ["Verdiend (naargelang de klant betaalt)", s.verschuldigd], ["Uitbetaald", s.uitbetaald], ["Nog te goed", tegoed]];
+  const html = "<div style=\"font-family:Helvetica,Arial,sans-serif;font-size:15px;line-height:1.5;color:#1B1E1C;max-width:640px\"><p>" + H(aanhef) + ",</p>"
+    + "<p>We betaalden je <b>" + eur(b.bedrag) + "</b> commissie uit voor " + H(proj) + (p.nummer ? " (" + H(p.nummer) + ")" : "") + " op " + d(b.datum) + (b.omschrijving ? " — " + H(b.omschrijving) : "") + ".</p>"
+    + "<table style=\"border-collapse:collapse;margin:10px 0 16px\">" + rijen.map(r => "<tr><td style=\"padding:4px 16px 4px 0;color:#767D78\">" + r[0] + "</td><td style=\"padding:4px 0;text-align:right;font-weight:600\">" + eur(r[1]) + "</td></tr>").join("") + "</table>"
+    + "<p style=\"color:#767D78;font-size:13px\">Bedragen excl. btw. Het voorziene bedrag kan nog wijzigen door meer- of minwerk.</p>"
+    + (url ? "<p>Je volgt je commissie ook in je portaal: <a href=\"" + url + "\">" + url + "</a></p>" : "")
+    + "<p>Met vriendelijke groeten,<br>" + H(wie.name) + " — BROS</p></div>";
+  const tekst = aanhef + ",\n\nWe betaalden je " + eur(b.bedrag) + " commissie uit voor " + proj + " op " + d(b.datum) + (b.omschrijving ? " — " + b.omschrijving : "") + ".\n\n" + rijen.map(r => r[0] + ": " + eur(r[1])).join("\n")
+    + "\n\nBedragen excl. btw." + (url ? "\nJe portaal: " + url : "") + "\n\n" + wie.name + " — BROS";
+  portaalMail(k.email, "Uitbetaling commissie · " + proj, tekst, html);
+  return { ok: true, naar: [k.email] };
 }
 /** 1.63 (script 059): een ontwerpronde staat klaar in het portaal → mail aan de bouwheer/contactpersoon met portaaltoegang (één keer per publicatie). */
 function ontwerpMail(body) {

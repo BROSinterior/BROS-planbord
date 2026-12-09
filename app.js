@@ -3,7 +3,7 @@
    Statische webapp op Supabase (login, live-synchronisatie, rechten)
    ===================================================================== */
 if (window.top !== window.self) { try { window.top.location.replace(window.location.href); } catch (e) { document.documentElement.innerHTML = ""; } }   // niet in een vreemd frame (clickjacking)
-const APP_VERSION = "1.90.0";
+const APP_VERSION = "1.91.0";
 const PROJ_STATUS = { offerte: "In offerte", lopend: "Lopend", on_hold: "On hold", voorlopig: "Voorlopig opgeleverd", afgerond: "Opgeleverd", verloren: "Verloren" };   // 1.87 (script 076): voorlopig opgeleverd; 'afgerond' = (definitief) opgeleverd
 /** 1.87: bij 'voorlopig' het label van het traject: restpunten of waarborgtermijn (tot wanneer) */
 const projTraject = (p) => { if (!p || p.status !== "voorlopig" || !p.voorlopig_opgeleverd_op) return ""; if (!p.restpunten_af_op) return "restpunten";
@@ -786,8 +786,10 @@ function portaalInviteForm(cid, pid, rol = "klant") {
   const c = S.contacten[cid], p = S.projecten[pid]; if (!c || !p) return;
   const opnieuw = !!c.user_id; const aan = rol === "aannemer";
   const nProj = Object.values(S.project_contacten).filter(x => x.contact_id === cid && (aan ? !KLANT_ROLLEN.includes(x.rol) : KLANT_ROLLEN.includes(x.rol))).length;
+  // 1.91 (script 079): een aanbrenger die niet aan het project gekoppeld is, ziet in het portaal enkel zijn commissie
+  const enkelCm = aan && !Object.values(S.project_contacten).some(x => x.contact_id === cid && x.project_id === pid) && Object.values(S.commissies || {}).some(k => k.contact_id === cid);
   openModal(opnieuw ? "Portaallink opnieuw sturen" : aan ? "Toegang tot het aannemersportaal geven" : "Portaal-toegang geven", `<div class="form-grid">
-    <div class="field span2"><p style="margin:0">${opnieuw ? `<b>${esc(c.naam)}</b> heeft al toegang. We sturen een nieuwe mail met een link om een (nieuw) wachtwoord te kiezen.` : `<b>${esc(c.naam)}</b> krijgt een e-mail van BROS (archief@bros.be) met een persoonlijke link naar het ${aan ? "aannemersportaal" : "klantenportaal"}. Daar kiest hij/zij een wachtwoord en ziet daarna het project <b>${esc(p.klant)}${p.naam && p.naam !== p.klant ? " · " + esc(p.naam) : ""}</b>${nProj > 1 ? ` (en de andere projecten waar dit contact aan gekoppeld is${aan ? "" : " als bouwheer of contactpersoon"})` : ""}.`}</p></div>
+    <div class="field span2"><p style="margin:0">${enkelCm && !opnieuw ? `<b>${esc(c.naam)}</b> krijgt een e-mail van BROS (archief@bros.be) met een persoonlijke link naar het portaal. Daar kiest hij/zij een wachtwoord en ziet daarna enkel de eigen commissie (voorzien, verdiend, uitbetaald, nog te goed) — geen projectgegevens, posten of prijzen.` : opnieuw ? `<b>${esc(c.naam)}</b> heeft al toegang. We sturen een nieuwe mail met een link om een (nieuw) wachtwoord te kiezen.` : `<b>${esc(c.naam)}</b> krijgt een e-mail van BROS (archief@bros.be) met een persoonlijke link naar het ${aan ? "aannemersportaal" : "klantenportaal"}. Daar kiest hij/zij een wachtwoord en ziet daarna het project <b>${esc(p.klant)}${p.naam && p.naam !== p.klant ? " · " + esc(p.naam) : ""}</b>${nProj > 1 ? ` (en de andere projecten waar dit contact aan gekoppeld is${aan ? "" : " als bouwheer of contactpersoon"})` : ""}.`}</p></div>
     <div class="field"><label for="pi_email">E-mailadres</label><input id="pi_email" name="email" type="email" required value="${esc(c.email)}"></div>
     <div class="field"><label for="pi_naam">Aanspreking in de mail</label><input id="pi_naam" name="naam" value="${esc(c.contactpersoon || c.naam)}"></div>
     <div class="field span2"><p class="muted" style="margin:0;font-size:12px">${aan ? "Wat de aannemer ziet: enkel zijn eigen projecten en loten — de vaststellingen die aan hem toegewezen zijn (opgelost melden met bewijsfoto), de werfplannen, de verslagen die hij ontving, documenten met de schakelaar 'aannemers', de gedeelde planning, de prijsaanvragen die jullie hem sturen en — als jullie die delen — de meetstaat met zijn eigen prijzen ter goedkeuring. Nooit kostprijzen, marges, klantprijzen of prijzen van andere aannemers. Vragen die hij stelt komen als voorstel in de wachtrij." : "Wat de klant ziet: meetstaat met verkoopprijzen, facturen, planning, gedeelde documenten en het team. Geen kostprijzen, marges, forfait of interne notities. De uren van een taak zijn enkel zichtbaar als de schakelaar Klant bij die taak aanstaat."}</p></div>
@@ -795,7 +797,7 @@ function portaalInviteForm(cid, pid, rol = "klant") {
     saveLabel: opnieuw ? "Link sturen" : "Uitnodigen", onSave: async (d) => {
       loader.start("portaal.invite", "Uitnodiging versturen…", 6000);
       try {
-        const j = await driveCall("invite", { email: d.email.trim(), naam: d.naam.trim(), contact_id: cid, rol, token: S.session?.access_token || "" });
+        const j = await driveCall("invite", { email: d.email.trim(), naam: d.naam.trim(), contact_id: cid, rol, commissie: enkelCm, token: S.session?.access_token || "" });
         const { data } = await sb.from("contacten").select("*").eq("id", cid).single(); if (data) S.contacten[cid] = data; if (j.user_id && !S.contacten[cid].user_id) S.contacten[cid] = { ...S.contacten[cid], user_id: j.user_id, portaal_sinds: new Date().toISOString() };
         loader.done("portaal.invite"); render(); toast(j.bestaand ? `Nieuwe link gestuurd naar ${d.email.trim()}` : `Uitnodiging gestuurd naar ${d.email.trim()}`);
       } catch (e) { loader.fail(); toast("Uitnodigen mislukt: " + e.message, 6000); return false; }
@@ -2287,7 +2289,7 @@ document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !/^(SELE
 
 /* ---------- versiecontrole: melden als er een nieuwe versie online staat ---------- */
 let updateAvailable = false;
-const APP_FILES = ["index.html", "app.js", "config.js", "vendor/supabase-2.45.4.js", "postcodes.js", "meetstaat-export.js", "meetstaat-import.js", "tekenen.js", "symbolen.js", "vendor/dxf-parser.js", "version.json", "klant/index.html", "klant/portaal.js", "klant/i18n-en.js", "kp-beheer.js", "pv-beheer.js", "portaal-voorbeeld.js", "agenda.js", "afspraken.js", "logo-mark.svg", "werf/index.html", "werf/werf.js", "werf/sw.js", "aannemer/index.html", "aannemer/aannemer.js", "aannemer/handleiding.json", "af-beheer.js", "deb-beheer.js", "verantwoordelijken.js", "reserve.js", "commissie.js", "wacht.js", "fin-planning.js", "vergaderingen.js", "plan2cad.js", "renders.js", "info-weergave.js", "arbeiders.js", "arbeider/index.html", "arbeider/arbeider.js"];
+const APP_FILES = ["index.html", "app.js", "config.js", "vendor/supabase-2.45.4.js", "postcodes.js", "meetstaat-export.js", "meetstaat-import.js", "tekenen.js", "symbolen.js", "vendor/dxf-parser.js", "version.json", "klant/index.html", "klant/portaal.js", "klant/i18n-en.js", "kp-beheer.js", "pv-beheer.js", "portaal-voorbeeld.js", "agenda.js", "afspraken.js", "logo-mark.svg", "werf/index.html", "werf/werf.js", "werf/sw.js", "aannemer/index.html", "aannemer/aannemer.js", "aannemer/handleiding.json", "af-beheer.js", "deb-beheer.js", "verantwoordelijken.js", "reserve.js", "commissie.js", "commissie-portaal.js", "wacht.js", "fin-planning.js", "vergaderingen.js", "plan2cad.js", "renders.js", "info-weergave.js", "arbeiders.js", "arbeider/index.html", "arbeider/arbeider.js"];
 /* de browser-cache omzeilen: alle bestanden van de app vers ophalen (cache: "reload" ververst de HTTP-cache) en dan herladen */
 async function hardReload() {
   try { sessionStorage.setItem("pb-state", JSON.stringify({ view: S.view, project: S.project, ptab: S.ptab })); } catch (e) { }
