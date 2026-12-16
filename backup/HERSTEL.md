@@ -101,6 +101,7 @@ De productie draait gewoon verder. Enkel de back-up stopt (het Planbord en de ma
    3. Maak het Drive-script opnieuw aan uit `drive/Code.gs` (installatie bovenaan dat bestand) en vul de script properties in uit de kluis.
    4. Zet de nieuwe webapp-URL in het Planbord (Instellingen › Drive-koppeling).
    5. Koppel de back-up opnieuw aan Drive: `bash backup/installeer.sh --drive`.
+3. **Mails:** het archief staat in `spiegel/gmail/` (één .eml per bericht, per jaar en maand). Een enkele mail open je met Mail. Een hele mailbox terugzetten in een nieuw account kan met Mail (sleep de .eml-bestanden naar een IMAP-map van het nieuwe account) of met een IMAP-hulpprogramma. Hou rekening met de uploadlimiet van Google (±500 MB per dag via IMAP): spreid het over meerdere dagen.
 
 ## E. Het GitHub-account of de repository is verloren
 

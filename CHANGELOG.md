@@ -2,6 +2,23 @@
 
 De nieuwste versie staat bovenaan. (Vanaf 1.48 houdt `version.json` enkel de laatste versie bij; het Planbord vraagt dat bestand elke 5 minuten op.)
 
+## 1.93.0 — 2026-12-16 (pushen; geen databasescript)
+
+**Dossier › Projectmap op Google Drive: een overzichtelijke lijst in plaats van tegels.**
+- **Volledige bestandsnaam:** een lange naam loopt door op een volgende regel in plaats van afgekapt te worden. Op de gsm ook.
+- **Per map een inklapbare groep**, met het aantal bestanden en hoeveel daarvan met de klant gedeeld zijn. Een ingeklapte map blijft dicht.
+- **Kolommen:** bestand, gewijzigd, klant, aannemers. Wat met de klant gedeeld is, krijgt een groene achtergrond.
+- **Zoeken** op bestandsnaam of map, en **filteren:** alle, gedeeld met de klant, gedeeld met aannemers, niet gedeeld. Zoekterm en filter horen bij één project.
+- De schakelaars *klant* en *aannemers* werken zoals voorheen.
+
+**Back-up op de Mac mini: Gmail-archief** (`backup/gmail.py`).
+- **Elke nacht** haalt de back-up de nieuwe mails van de map *Alle berichten* op, als één .eml per bericht. Die mails komen mee in de versleutelde back-up.
+- **Alleen lezen:** EXAMINE en BODY.PEEK. Er wordt niets gemarkeerd, verplaatst of gewist.
+- **Binnen de daglimiet van Google** (±2,5 GB per dag via IMAP): hooguit 1 GB per nacht, de volgende nacht verder.
+  - De eerste kopie van ±51 GB duurt zo enkele weken. In het Planbord staat die stap dan op *bezig*, en dat telt als in orde.
+- **Installeren:** `bash backup/installeer.sh --gmail`, met een app-wachtwoord van Google (tweestapsverificatie nodig). Het script controleert het wachtwoord meteen.
+- **Tests:** `tests/t93.py` (lijst in Dossier, 19 controles) en `tests/t92.py` (nu 63 controles, met een nagemaakte Gmail-mailbox).
+
 ## 1.92.1 — 2026-12-16 (databasescript 081, pushen)
 
 **Back-up: de controle kijkt enkel naar wat telt.**

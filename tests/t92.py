@@ -134,9 +134,42 @@ else:
     os.makedirs(APPD + "/bezig.lock", exist_ok=True); r = run()
     ok("een tweede back-up tegelijk stopt meteen", r.returncode == 0 and "loopt al een back-up" in open(T + "/log.txt").read() and os.path.isdir(APPD + "/bezig.lock"))
     os.rmdir(APPD + "/bezig.lock")
+    # ---------- 1.93: Gmail-archief (nagemaakte mailbox, alleen lezen, nachtbudget) ----------
+    G = T + "/gmailtest"; os.makedirs(G); shutil.copy(os.path.join(REPO, "tests/lib/gmail_nep.py"), G)
+    def mailbox(naam, n, **x):
+        pad = G + "/" + naam + ".json"
+        json.dump(dict({"uidvalidity": 7, "berichten": [{"uid": i + 1, "msgid": str(17000000000000000 + i), "datum": "0%d-Dec-2026" % (1 + i % 9), "tekst": "Subject: test %d\r\n\r\n" % i + "x" * 3000} for i in range(n)]}, **x), open(pad, "w"))
+        return pad
+    MB = mailbox("box", 5)
+    GENV = dict(ENV, BROS_GMAIL_TEST=MB, GMAIL_ADRES="beheer@test.local", BROS_G_GMAIL_APP_WACHTWOORD="abcdabcdabcdabcd")
+    gm = lambda doel, budget, env=GENV: subprocess.run(["python3", BK + "/gmail.py", doel, str(budget)], env=env, capture_output=True, text=True, timeout=60)
+    r = gm(T + "/gm1", 0.005)
+    ok("Gmail: nachtbudget op → stopt, exitcode 3, 'eerste kopie bezig'", r.returncode == 3 and "eerste kopie bezig" in r.stdout and "nachtbudget op" in r.stdout, r.stdout + r.stderr)
+    for _ in range(6): r = gm(T + "/gm1", 0.005)
+    emls = [f for d, _, fs in os.walk(T + "/gm1") for f in fs if f.endswith(".eml")]
+    ok("Gmail: de volgende nachten verder tot alles binnen is (5 van 5, 100 %)", r.returncode == 0 and "5 van 5 berichten (100 %)" in r.stdout and len(emls) == 5, (r.stdout, emls))
+    ok("Gmail: één .eml per bericht in JJJJ/MM met het vaste Gmail-nummer", os.path.exists(T + "/gm1/2026/12/17000000000000000.eml") and open(T + "/gm1/2026/12/17000000000000000.eml").read().startswith("Subject: test 0"))
+    r = gm(T + "/gm1", 1000)
+    ok("Gmail: niets nieuw → 0 nieuw, geen dubbels", r.returncode == 0 and r.stdout.startswith("0 nieuw") and len([f for d, _, fs in os.walk(T + "/gm1") for f in fs if f.endswith(".eml")]) == 5, r.stdout)
+    log = open(MB + ".log").read()
+    ok("Gmail: enkel lezen (EXAMINE, BODY.PEEK; nooit STORE, COPY, MOVE of EXPUNGE)", "readonly=True" in log and "readonly=False" not in log and "BODY.PEEK[]" in log
+       and not any(w in log for w in ("STORE", "COPY", "MOVE", "EXPUNGE", "APPEND")) and "SELECT \"[Gmail]/Alle berichten\"" in log, log[-400:])
+    r = gm(T + "/gm2", 1000, dict(GENV, BROS_GMAIL_TEST=mailbox("quota", 5, overquota_na=2)))
+    ok("Gmail: daglimiet van Google → stopt netjes, morgen verder", r.returncode == 3 and "daglimiet" in r.stdout and len([f for d, _, fs in os.walk(T + "/gm2") for f in fs if f.endswith(".eml")]) == 2, r.stdout)
+    r = gm(T + "/gm3", 1000, dict(GENV, BROS_GMAIL_TEST="", GMAIL_ADRES=""))
+    ok("Gmail: zonder adres of wachtwoord → fout met uitleg", r.returncode == 1 and "ontbreekt" in r.stdout, r.stdout)
+    open(APPD + "/config.env", "a").write('GMAIL_ADRES="beheer@test.local"\nGMAIL_BUDGET_MB="0.005"\n')
+    r = run(env=dict(GENV, BROS_GMAIL_TEST=mailbox("nacht", 4)))
+    L = json.load(open(DOEL + "/logboek/laatste.json")); v = waarde()
+    ok("nachtelijke back-up met Gmail 'bezig': telt als in orde", r.returncode == 0 and L["stappen"]["gmail"]["status"] == "bezig" and L["ok"] and v["ok"] is True, [L["stappen"].get("gmail"), r.returncode])
+    ok("Gmail-archief zit in de versleutelde momentopname", "gmail" in subprocess.run(["restic", "-r", DOEL + "/restic", "ls", "latest", DOEL + "/spiegel"], env=dict(ENV, RESTIC_PASSWORD="restic-test-ww"), capture_output=True, text=True).stdout)
+    r = run(env=dict(GENV, BROS_GMAIL_TEST=G + "/bestaat-niet.json"))
+    ok("Gmail-fout: stap 'fout', back-up niet in orde", r.returncode == 1 and json.load(open(DOEL + "/logboek/laatste.json"))["stappen"]["gmail"]["status"] == "fout")
+    ok("geen app-wachtwoord in het logboek of de melding", "abcdabcdabcdabcd" not in open(T + "/log.txt").read() + json.dumps(waarde()))
 for f in ("bros-backup.sh", "hersteltest.sh", "installeer.sh"):
     ok(f"{f}: geldige bash", subprocess.run(["bash", "-n", BK + "/" + f]).returncode == 0)
 src = open(BK + "/installeer.sh").read() + open(BK + "/bros-backup.sh").read()
+ok("gmail.py: geldige python", subprocess.run(["python3", "-m", "py_compile", BK + "/gmail.py"]).returncode == 0)
 ok("scripts formatteren of wissen nooit schijven", not any(w in src for w in ("diskutil erase", "eraseDisk", "eraseVolume", "newfs", "rm -rf \"$BACKUP_DOEL", "rm -rf \"$DOEL", "rm -rf \"$SSD")))
 # ---------- Planbord: waarschuwing en paneel ----------
 from playwright.sync_api import sync_playwright
@@ -146,7 +179,7 @@ def zet(uur_ok, ok_, stappen):
     if uur_ok is not None:
         pg("insert into instellingen (key, value) values ('backup_macmini', jsonb_build_object('laatste_poging', now() - interval '1 hour', 'laatste_ok', now() - %s * interval '1 hour', 'ok', %s, 'info', %s::jsonb))",
            (uur_ok, ok_, json.dumps({"stappen": stappen, "duur_s": 840})), f=None)
-GOED = {"ssd": {"status": "ok", "detail": "1500 GB vrij (80 %)"}, "db": {"status": "ok", "detail": "90 tabellen"}, "drive": {"status": "uit", "detail": "nog niet gekoppeld"}}
+GOED = {"ssd": {"status": "ok", "detail": "1500 GB vrij (80 %)"}, "db": {"status": "ok", "detail": "90 tabellen"}, "drive": {"status": "uit", "detail": "nog niet gekoppeld"}, "gmail": {"status": "bezig", "detail": "eerste kopie bezig — 3 %"}}
 FOUT = dict(GOED, opslag={"status": "fout", "detail": "rclone: AccessDenied"})
 with sync_playwright() as pw:
     b = pw.chromium.launch(); p, errs = nieuwe_pagina(b)
@@ -161,7 +194,7 @@ with sync_playwright() as pw:
     zet(3, True, GOED); t = overzicht()
     ok("geslaagd vannacht: geen waarschuwing", "Back-up op de Mac mini niet in orde" not in t)
     pan = instellingen()
-    ok("paneel: in orde, met per stap de uitleg", "in orde" in pan and "1500 GB vrij" in pan and "nog niet ingesteld" in pan and "niet in orde" not in pan, pan)
+    ok("paneel: in orde, met per stap de uitleg (Gmail 'bezig' telt als in orde)", "in orde" in pan and "1500 GB vrij" in pan and "nog niet ingesteld" in pan and "Gmail" in pan and "eerste kopie bezig" in pan and "niet in orde" not in pan, pan)
     zet(3, False, FOUT); t = overzicht()
     ok("laatste poging mislukt: waarschuwing met de stap", "Back-up op de Mac mini niet in orde" in t and "bestanden: rclone: AccessDenied" in t, t[:600])
     ok("paneel: niet in orde, stap 'fout'", "niet in orde" in instellingen())

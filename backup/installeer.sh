@@ -2,6 +2,7 @@
 # BROS — nachtelijke back-up op de Mac mini installeren of bijwerken (1.92, continuïteit fase 2). Zie LEESMIJ.md.
 #   bash installeer.sh            installeren of bijwerken (vraagt wat nog ontbreekt; wat er al is, blijft)
 #   bash installeer.sh --drive    Google Drive (alleen-lezen) koppelen of opnieuw koppelen
+#   bash installeer.sh --gmail    het Gmail-archief instellen (app-wachtwoord) of het wachtwoord vervangen
 #   bash installeer.sh --controle enkel controleren wat er klaarstaat (verandert niets)
 # FORMATTEERT EN WIST NOOIT IETS. Verandert geen systeeminstellingen (FileVault, energie): die zet je zelf (LEESMIJ.md §2).
 # Geheimen gaan enkel naar de sleutelhanger van de Mac mini (dienst BROS-backup); je typt ze nooit in een chat.
@@ -25,7 +26,7 @@ controle() {
   echo "Controle:"
   for p in pg_dump restic rclone; do printf '  %-10s %s\n' "$p" "$(command -v "$p" || ls "$(brew --prefix)/opt/postgresql@17/bin/$p" 2>/dev/null || echo 'ONTBREEKT')"; done
   [ -f "$CONF" ] && echo "  instellingen: $CONF" || echo "  instellingen: ONTBREKEN"
-  for g in db-wachtwoord restic-wachtwoord s3-sleutel-id s3-geheim drive-token; do printf '  sleutelhanger %-18s %s\n' "$g" "$(heeft "$g" && echo aanwezig || echo ontbreekt)"; done
+  for g in db-wachtwoord restic-wachtwoord s3-sleutel-id s3-geheim drive-token gmail-app-wachtwoord; do printf '  sleutelhanger %-18s %s\n' "$g" "$(heeft "$g" && echo aanwezig || echo ontbreekt)"; done
   launchctl print "$DIENST" >/dev/null 2>&1 && echo "  nachtelijke taak be.bros.backup: actief" || echo "  nachtelijke taak be.bros.backup: niet actief"
 }
 [ "$MODUS" = "--controle" ] && { controle; exit 0; }
@@ -42,6 +43,25 @@ drive_koppelen() {
   rm -rf "$T"
 }
 if [ "$MODUS" = "--drive" ]; then drive_koppelen; exit 0; fi
+
+gmail_koppelen() {
+  [ -f "$CONF" ] || { echo "  Voer eerst de volledige installatie uit (zonder --gmail)."; return 1; }
+  # shellcheck disable=SC1090
+  . "$CONF"
+  echo "Gmail-archief (alleen lezen). Nodig: tweestapsverificatie aan op het Google-account, daarna een app-wachtwoord:"
+  echo "  https://myaccount.google.com/apppasswords  › naam 'BROS back-up Mac mini' › Maken › de 16 letters kopiëren."
+  local ADRES="${GMAIL_ADRES:-}"
+  [ -n "$ADRES" ] || ADRES="$(vraag "Gmail-adres van het account (dat van de projectmappen):")"
+  read -r -s -p "  Plak het app-wachtwoord (je ziet niets): " APW; echo
+  APW="$(printf '%s' "$APW" | tr -d '[:space:]')"
+  [ "${#APW}" -eq 16 ] || { echo "  Een app-wachtwoord heeft 16 letters (zonder spaties); dit heeft er ${#APW}. Niets bewaard."; APW=""; return 1; }
+  if printf '%s' "$APW" | python3 -c 'import imaplib,sys; m=imaplib.IMAP4_SSL("imap.gmail.com", timeout=30); m.login(sys.argv[1], sys.stdin.read()); m.logout()' "$ADRES" 2>/dev/null; then
+    bewaar gmail-app-wachtwoord "$APW"; APW=""
+    grep -q '^GMAIL_ADRES=' "$CONF" || printf 'GMAIL_ADRES="%s"\nGMAIL_BUDGET_MB="1000"\n' "$ADRES" >> "$CONF"
+    echo "  Gmail aanvaardt het wachtwoord. Elke nacht wordt hooguit 1 GB opgehaald (Google laat ±2,5 GB per dag toe); de eerste volledige kopie duurt dus enkele weken."
+  else APW=""; echo "  Gmail weigert dit adres of wachtwoord (of IMAP staat uit in de Gmail-instellingen). Niets bewaard."; return 1; fi
+}
+if [ "$MODUS" = "--gmail" ]; then gmail_koppelen; exit $?; fi
 
 echo "1/7 Programma's (Homebrew): postgresql@17 (pg_dump en de hersteltest), restic, rclone"
 brew install postgresql@17 restic rclone >/dev/null 2>&1 || brew upgrade postgresql@17 restic rclone >/dev/null 2>&1 || true
@@ -132,12 +152,14 @@ if [ -f "$BACKUP_DOEL/restic/config" ]; then echo "  bestaat al: $BACKUP_DOEL/re
 elif [ "$NIEUW_RESTIC" = 1 ] || [ ! -e "$BACKUP_DOEL/restic" ]; then restic -r "$BACKUP_DOEL/restic" init -q && echo "  aangemaakt: $BACKUP_DOEL/restic"
 else echo "  $BACKUP_DOEL/restic bestaat maar is geen restic-opslag — niets aangeraakt. Kijk na wat erin staat."; exit 1; fi
 
-echo "6/7 Google Drive (alleen lezen)"
-if heeft drive-token; then echo "  gekoppeld"
-else JN="$(vraag "Nu koppelen? (j/n)")"; if [ "$JN" = "j" ]; then drive_koppelen; else echo "  later: bash installeer.sh --drive"; fi; fi
+echo "6/7 Google Drive en Gmail (alleen lezen)"
+if heeft drive-token; then echo "  Google Drive: gekoppeld"
+else JN="$(vraag "Google Drive nu koppelen? (j/n)")"; if [ "$JN" = "j" ]; then drive_koppelen; else echo "  later: bash installeer.sh --drive"; fi; fi
+if heeft gmail-app-wachtwoord; then echo "  Gmail: ingesteld"
+else JN="$(vraag "Gmail-archief nu instellen? (j/n)")"; if [ "$JN" = "j" ]; then gmail_koppelen || echo "  later: bash installeer.sh --gmail"; else echo "  later: bash installeer.sh --gmail"; fi; fi
 
 echo "7/7 Scripts en nachtelijke taak (02:30)"
-for f in bros-backup.sh hersteltest.sh meld.py; do cp "$HIER/$f" "$APP/$f"; done
+for f in bros-backup.sh hersteltest.sh meld.py gmail.py; do cp "$HIER/$f" "$APP/$f"; done
 cp "$HIER/../tests/lib/stubs.sql" "$APP/supabase-basis.sql"
 chmod 700 "$APP"/*.sh
 cat > "$PLIST" <<PLEOF

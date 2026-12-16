@@ -3,11 +3,11 @@
 # LEEST enkel uit Supabase (database via de leesrol bros_backup, bestanden), Google Drive (alleen-lezen) en GitHub.
 # SCHRIJFT enkel in de back-upmap op de SSD en meldt het resultaat in het Planbord. Wist of formatteert nooit iets anders.
 #   bash bros-backup.sh                 alle stappen (zo draait hij elke nacht om 02:30)
-#   bash bros-backup.sh --stap db       één stap: db, opslag, drive, code, restic, offsite, hersteltest
+#   bash bros-backup.sh --stap db       één stap: db, opslag, drive, gmail, code, restic, offsite, hersteltest
 #   bash bros-backup.sh --niet-melden   niets naar het Planbord sturen (proefrun)
 # Werkt met de bash 3.2 van macOS. Geheimen komen uit de sleutelhanger (dienst BROS-backup), nooit uit bestanden of de opdrachtregel.
 set -uo pipefail
-VERSIE="1.92.1"
+VERSIE="1.93.0"
 HIER="$(cd "$(dirname "$0")" && pwd)"
 APP="${BROS_BACKUP_APP:-$HOME/Library/Application Support/BROS-backup}"
 CONF="$APP/config.env"
@@ -43,7 +43,7 @@ STATUS="$TMPW/status"; : > "$STATUS"
 START=$(date +%s)
 opruimen() { rm -rf "$TMPW"; rmdir "$APP/bezig.lock" 2>/dev/null || true; }
 trap opruimen EXIT
-# stap|status|detail   status: ok · fout · onvolledig · uit (niet ingesteld)
+# stap|status|detail   status: ok · fout · onvolledig · uit (niet ingesteld) · bezig (Gmail: eerste kopie loopt nog)
 zet() { printf '%s|%s|%s\n' "$1" "$2" "$(printf '%s' "$3" | tr '\n|' '  ' | cut -c1-300)" >> "$STATUS"; log "[$1] $2 — $3"; }
 doen() { [ -z "$ENKEL" ] || [ "$ENKEL" = "$1" ]; }
 mb() { du -sk "$1" 2>/dev/null | awk '{printf "%.1f MB", $1/1024}'; }
@@ -130,6 +130,18 @@ stap_drive() {
   unset RCLONE_CONFIG_BROSDRIVE_TOKEN
 }
 
+# ---------- 3b. Gmail-archief (alleen lezen, hooguit GMAIL_BUDGET_MB per nacht wegens de daglimiet van Google) ----------
+stap_gmail() {
+  [ -n "${GMAIL_ADRES:-}" ] && [ -n "$(geheim gmail-app-wachtwoord)" ] || { zet gmail uit "Gmail nog niet ingesteld (installeer.sh --gmail)"; return; }
+  local uit rc
+  uit="$(GMAIL_ADRES="$GMAIL_ADRES" python3 "$HIER/gmail.py" "$SP/gmail" "${GMAIL_BUDGET_MB:-1000}" 2>&1)"; rc=$?
+  case $rc in
+    0) zet gmail ok "$(printf '%s' "$uit" | tail -1)";;
+    3) zet gmail bezig "$(printf '%s' "$uit" | tail -1)";;
+    *) zet gmail fout "$(printf '%s' "$uit" | tail -1)";;
+  esac
+}
+
 # ---------- 4. code: spiegel van de GitHub-repository ----------
 stap_code() {
   local g="$SP/code/BROS-planbord.git"
@@ -165,6 +177,7 @@ if [ "$SSD_OK" = 1 ]; then
   doen db && stap_db
   doen opslag && stap_opslag
   doen drive && stap_drive
+  doen gmail && stap_gmail
   doen code && stap_code
   doen restic && stap_restic
   doen offsite && stap_offsite

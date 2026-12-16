@@ -3,7 +3,7 @@
    Statische webapp op Supabase (login, live-synchronisatie, rechten)
    ===================================================================== */
 if (window.top !== window.self) { try { window.top.location.replace(window.location.href); } catch (e) { document.documentElement.innerHTML = ""; } }   // niet in een vreemd frame (clickjacking)
-const APP_VERSION = "1.92.1";
+const APP_VERSION = "1.93.0";
 const PROJ_STATUS = { offerte: "In offerte", lopend: "Lopend", on_hold: "On hold", voorlopig: "Voorlopig opgeleverd", afgerond: "Opgeleverd", verloren: "Verloren" };   // 1.87 (script 076): voorlopig opgeleverd; 'afgerond' = (definitief) opgeleverd
 /** 1.87: bij 'voorlopig' het label van het traject: restpunten of waarborgtermijn (tot wanneer) */
 const projTraject = (p) => { if (!p || p.status !== "voorlopig" || !p.voorlopig_opgeleverd_op) return ""; if (!p.restpunten_af_op) return "restpunten";
@@ -635,6 +635,38 @@ const docsOf = (pid) => Object.values(S.documenten).filter(d => d.project_id ===
 /* 1.56 (script 053): een document deel je bewust met gekozen aannemers — een aannemer ziet enkel wat met hém gedeeld is */
 const docPerAannemer = () => !!S.document_aannemers;
 const docAannOf = (did) => Object.values(S.document_aannemers || {}).filter(x => x.document_id === did).map(x => x.contact_id);
+/* 1.93: Dossier › Projectmap op Google Drive — een lijst in plaats van tegels: de volledige bestandsnaam (loopt door op een
+   tweede regel), per map inklapbaar met het aantal gedeelde bestanden, zoeken op naam of map en filteren op wat gedeeld is.
+   De schakelaars (klant / aannemers) en hun werking blijven dezelfde (data-dshare, data-dshare-a, doc-aann). */
+const DOC_F = { pid: null, q: "", f: "alle", dicht: {} };
+const DOC_FILTERS = [["alle", "Alle"], ["klant", "Gedeeld met de klant"], ["aannemers", "Gedeeld met aannemers"], ["niet", "Niet gedeeld"]];
+function docLijst(p, docs, groups) {
+  if (DOC_F.pid !== p.id) Object.assign(DOC_F, { pid: p.id, q: "", f: "alle" });
+  const q = DOC_F.q.trim().toLowerCase();
+  const past = (d) => (!q || (d.naam || "").toLowerCase().includes(q) || (d.pad || "").toLowerCase().includes(q))
+    && (DOC_F.f === "alle" || (DOC_F.f === "klant" && d.gedeeld) || (DOC_F.f === "aannemers" && d.gedeeld_aannemers) || (DOC_F.f === "niet" && !d.gedeeld && !d.gedeeld_aannemers));
+  const zicht = docs.filter(past);
+  const bar = `<div class="dl-bar"><input type="search" class="dl-zoek" data-docf="q" value="${esc(DOC_F.q)}" placeholder="Zoek op bestandsnaam of map…" aria-label="Zoek in de bestanden">
+    <div class="dl-chips">${DOC_FILTERS.map(([k, t]) => `<button type="button" class="dl-chip ${DOC_F.f === k ? "on" : ""}" data-docf-f="${k}">${t}</button>`).join("")}</div>
+    <span class="muted" style="font-size:12px">${zicht.length === docs.length ? docs.length + " bestanden" : zicht.length + " van " + docs.length + " bestanden"}</span></div>`;
+  if (!zicht.length) return bar + `<div class="empty" style="padding:16px">Geen bestanden voor deze zoekopdracht of filter.</div>`;
+  const aann = (d) => docPerAannemer()
+    ? `<button type="button" class="btn sm ${docAannOf(d.id).length ? "" : "ghost"} doc-aann" data-act="doc-aann" data-id="${d.id}" ${DOC_BUSY.has(d.id) ? "disabled" : ""} title="${docAannOf(d.id).length ? "Gedeeld met: " + esc(docAannOf(d.id).map(c => S.contacten[c]?.naam || "?").join(", ")) + " — klik om te wijzigen" : "Delen met gekozen aannemers"}">${docAannOf(d.id).length ? "aannemers · " + docAannOf(d.id).length : "+ aannemers"}</button>`
+    : `<label class="sw-lbl" title="${d.gedeeld_aannemers ? "Gedeeld met de aannemers van dit project" : "Delen met de aannemers van dit project"}"><input type="checkbox" class="sw" data-dshare-a="${d.id}" ${d.gedeeld_aannemers ? "checked" : ""} ${DOC_BUSY.has(d.id) ? "disabled" : ""} aria-label="Delen met aannemers"><small>aannemers</small></label>`;
+  const rij = (d) => { const ic = docIcon(d.mime, d.naam);
+    return `<div class="dl-rij ${d.gedeeld ? "shared" : ""}" data-doc-rij="${d.id}"><span class="ico ${ic}">${ic === "map" ? "DOC" : ic.toUpperCase()}</span>
+      <a class="dl-naam" href="${esc(safeUrl(d.url))}" target="_blank" rel="noopener" title="${esc(d.naam)}">${esc(d.naam)}</a>
+      <span class="dl-dat">${d.gewijzigd ? fmtLong(d.gewijzigd.slice(0, 10)) : ""}</span>
+      <label class="sw-lbl" title="${d.gedeeld ? "Gedeeld met de klant" : "Delen met de klant"}"><input type="checkbox" class="sw" data-dshare="${d.id}" ${d.gedeeld ? "checked" : ""} ${DOC_BUSY.has(d.id) ? "disabled" : ""} aria-label="Delen met de klant"><small>klant</small></label>
+      <span class="dl-aann">${aann(d)}</span></div>`; };
+  const kop = `<div class="dl-kop"><span></span><span>Bestand</span><span>Gewijzigd</span><span>Klant</span><span>Aannemers</span></div>`;
+  return bar + groups.map(g => { const l = zicht.filter(d => (d.pad || "") === g); if (!l.length) return "";
+    const open = q || DOC_F.f !== "alle" || !DOC_F.dicht[g];
+    return `<details class="dl-groep" data-docg="${esc(g)}" ${open ? "open" : ""}><summary><span class="dl-map">${esc(g || "Hoofdmap")}</span><span class="muted">${l.length} bestand${l.length === 1 ? "" : "en"}${l.filter(d => d.gedeeld).length ? ` · <span style="color:var(--ok)">${l.filter(d => d.gedeeld).length} met de klant</span>` : ""}</span></summary>${kop}${l.map(rij).join("")}</details>`; }).join("");
+}
+document.addEventListener("input", (e) => { if (e.target.dataset && e.target.dataset.docf === "q") { DOC_F.q = e.target.value; const pos = e.target.selectionStart; render(); const el = document.querySelector('[data-docf="q"]'); if (el) { el.focus(); try { el.setSelectionRange(pos, pos); } catch (x) { } } } });
+document.addEventListener("click", (e) => { const b = e.target.closest && e.target.closest("[data-docf-f]"); if (b) { DOC_F.f = b.dataset.docfF; render(); } });
+document.addEventListener("toggle", (e) => { if (e.target.dataset && e.target.dataset.docg !== undefined && !DOC_F.q && DOC_F.f === "alle") DOC_F.dicht[e.target.dataset.docg] = !e.target.open; }, true);
 const projAannemers = (pid) => contactsOf(pid).filter(x => x.rol !== "bouwheer" && x.rol !== "contactpersoon").filter((x, i, a) => a.findIndex(y => y.c.id === x.c.id) === i);
 function docAannForm(id) {
   const d = S.documenten[id]; if (!d) return; const lijst = projAannemers(d.project_id); const nu = new Set(docAannOf(id));
@@ -933,7 +965,7 @@ function hartslagMelding() {
 }
 /* 1.92 (script 080): de nachtelijke back-up op de Mac mini meldt zich in instellingen 'backup_macmini'. Waarschuwing voor beheer
    als de laatste geslaagde back-up ouder is dan 30 uur of de laatste poging mislukte; zolang hij niet geïnstalleerd is: niets. */
-const BACKUP_STAP = { ssd: "SSD", db: "database", opslag: "bestanden", drive: "Google Drive", code: "code", restic: "versleutelde opslag", offsite: "kopie buiten kantoor", hersteltest: "hersteltest" };
+const BACKUP_STAP = { ssd: "SSD", db: "database", opslag: "bestanden", drive: "Google Drive", gmail: "Gmail", code: "code", restic: "versleutelde opslag", offsite: "kopie buiten kantoor", hersteltest: "hersteltest" };
 function backupStatus(nu = Date.now()) {
   const b = S.instellingen && S.instellingen.backup_macmini && S.instellingen.backup_macmini.value; if (!b || !b.laatste_poging) return null;
   const okUur = b.laatste_ok ? (nu - new Date(b.laatste_ok).getTime()) / 3600000 : Infinity;
@@ -954,8 +986,8 @@ function vBackupPaneel() {
   const s = backupStatus();
   if (!s) return `<div class="panel" style="margin-bottom:16px" data-backup-paneel="1"><div class="panel-head"><h3>Back-up (Mac mini)</h3><span class="pill st-offerte">nog niet geïnstalleerd</span></div><div class="panel-body muted" style="font-size:12px">Elke nacht een volledige, versleutelde kopie van database, accounts, bestanden, Google Drive en code op de SSD van de Mac mini. Installeren: zie backup/LEESMIJ.md.</div></div>`;
   const st = (s.b.info && s.b.info.stappen) || {};
-  const kleur = (x) => x === "ok" ? "st-afgerond" : x === "uit" ? "st-offerte" : "st-verloren";
-  const naam = (x) => ({ ok: "ok", fout: "fout", onvolledig: "onvolledig", uit: "nog niet ingesteld" })[x] || x;
+  const kleur = (x) => x === "ok" ? "st-afgerond" : x === "uit" || x === "bezig" ? "st-offerte" : "st-verloren";
+  const naam = (x) => ({ ok: "ok", fout: "fout", onvolledig: "onvolledig", uit: "nog niet ingesteld", bezig: "bezig" })[x] || x;
   const rij = (k) => `<tr><td>${esc(BACKUP_STAP[k] || k)}</td><td><span class="pill ${kleur(st[k].status)}">${esc(naam(st[k].status))}</span></td><td class="muted" style="font-size:12px">${esc(st[k].detail || "")}</td></tr>`;
   const wanneer = (t) => t ? `${fmtLong(lokDag(t))} om ${lokUur(t)}` : "nog nooit";
   return `<div class="panel" style="margin-bottom:16px" data-backup-paneel="1"><div class="panel-head"><div><h3>Back-up (Mac mini)</h3><div class="muted" style="font-size:12px;margin-top:2px">Laatste geslaagde back-up: ${wanneer(s.b.laatste_ok)} · laatste poging: ${wanneer(s.b.laatste_poging)}${s.b.info && s.b.info.duur_s != null ? ` (${Math.round(s.b.info.duur_s / 60)} min)` : ""}</div></div><span class="pill ${s.goed ? "st-afgerond" : "st-verloren"}">${s.goed ? "in orde" : "niet in orde"}</span></div>
@@ -1135,9 +1167,10 @@ function vProjectDetail(p) {
     driveAutoRefresh(p);
     const map = p.drive_map || ("PROJECTEN/" + (p.klant || ""));
     const docs = docsOf(p.id); const groups = [...new Set(docs.map(d => d.pad || ""))];
+    if (DOC_F.pid !== p.id) Object.assign(DOC_F, { pid: p.id, q: "", f: "alle" });   /* 1.93: zoeken en filter horen bij één project */
     body = vProjectContacten(p) + (typeof vOvereenkomsten === "function" ? vOvereenkomsten(p) : "") + (typeof vWoningdossier === "function" ? vWoningdossier(p) : "") + `<div class="panel" style="margin-bottom:16px"><div class="panel-head"><div><h3>Projectmap op Google Drive</h3><div class="muted" style="font-size:12px;margin-top:2px"><span class="drive-path">${esc(map)}</span></div></div>
       <div class="actions">${p.drive_url ? `<a class="btn" href="${esc(safeUrl(p.drive_url))}" target="_blank" rel="noopener">Open map in Drive ↗</a><button class="btn sm" data-act="drive-list" data-pid="${p.id}">Vernieuwen</button>` : driveReady() ? `<button class="btn sm" data-act="drive-link" data-pid="${p.id}">Bestaande map koppelen</button><button class="btn sm primary" data-act="drive-create" data-pid="${p.id}">Map aanmaken uit sjabloon</button>` : `<span class="pill st-offerte">Drive-koppeling nog niet ingesteld</span>`}</div></div>
-      ${docs.length ? `<div class="panel-body"><p class="muted" style="font-size:12px;margin:0 0 10px">Schakelaars bij een bestand: <b>klant</b> = zichtbaar in het klantenportaal${docPerAannemer() ? `, <b>aannemers</b> = zichtbaar voor de aannemers die je kiest (elk ziet enkel wat met hem gedeeld is)` : `, <b>aannemers</b> = zichtbaar voor de aannemers van dit project in hun portaal`} (het bestand wordt dan leesbaar via de link). ${docs.filter(d => d.gedeeld).length} met de klant, ${docs.filter(d => d.gedeeld_aannemers).length} met aannemers gedeeld.</p><div class="docs">${groups.map(g => `${g ? `<div style="grid-column:1/-1" class="eyebrow">${esc(g)}</div>` : ""}${docs.filter(d => (d.pad || "") === g).map(d => `<div class="doc-wrap ${d.gedeeld ? "shared" : ""}"><a class="doc" href="${esc(safeUrl(d.url))}" target="_blank" rel="noopener" style="text-decoration:none;color:inherit"><div class="ico ${docIcon(d.mime, d.naam)}">${docIcon(d.mime, d.naam) === "map" ? "DOC" : docIcon(d.mime, d.naam).toUpperCase()}</div><div style="min-width:0"><div class="n" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(d.naam)}</div><div class="s">${d.gewijzigd ? "gewijzigd " + fmtLong(d.gewijzigd.slice(0, 10)) : ""}${d.gedeeld ? ` · <span style="color:var(--ok)">klant</span>` : ""}${d.gedeeld_aannemers ? ` · <span style="color:var(--ok)">${docPerAannemer() ? (docAannOf(d.id).length === 1 ? "1 aannemer" : docAannOf(d.id).length + " aannemers") : "aannemers"}</span>` : ""}</div></div></a><label class="sw-lbl" title="${d.gedeeld ? "Gedeeld met de klant" : "Delen met de klant"}"><input type="checkbox" class="sw" data-dshare="${d.id}" ${d.gedeeld ? "checked" : ""} ${DOC_BUSY.has(d.id) ? "disabled" : ""} aria-label="Delen met de klant"><small>klant</small></label>${docPerAannemer() ? `<button type="button" class="btn sm ${docAannOf(d.id).length ? "" : "ghost"} doc-aann" data-act="doc-aann" data-id="${d.id}" ${DOC_BUSY.has(d.id) ? "disabled" : ""} title="${docAannOf(d.id).length ? "Gedeeld met: " + esc(docAannOf(d.id).map(c => S.contacten[c]?.naam || "?").join(", ")) + " — klik om te wijzigen" : "Delen met gekozen aannemers"}">${docAannOf(d.id).length ? "aannemers · " + docAannOf(d.id).length : "+ aannemers"}</button>` : `<label class="sw-lbl" title="${d.gedeeld_aannemers ? "Gedeeld met de aannemers van dit project" : "Delen met de aannemers van dit project"}"><input type="checkbox" class="sw" data-dshare-a="${d.id}" ${d.gedeeld_aannemers ? "checked" : ""} ${DOC_BUSY.has(d.id) ? "disabled" : ""} aria-label="Delen met aannemers"><small>aannemers</small></label>`}</div>`).join("")}`).join("")}</div>
+      ${docs.length ? `<div class="panel-body"><p class="muted" style="font-size:12px;margin:0 0 10px">Schakelaars bij een bestand: <b>klant</b> = zichtbaar in het klantenportaal${docPerAannemer() ? `, <b>aannemers</b> = zichtbaar voor de aannemers die je kiest (elk ziet enkel wat met hem gedeeld is)` : `, <b>aannemers</b> = zichtbaar voor de aannemers van dit project in hun portaal`} (het bestand wordt dan leesbaar via de link). ${docs.filter(d => d.gedeeld).length} met de klant, ${docs.filter(d => d.gedeeld_aannemers).length} met aannemers gedeeld.</p>${docLijst(p, docs, groups)}
         <p class="muted" style="font-size:12px;margin:12px 0 0">Laatst gesynchroniseerd ${docs[0].gesynct_op ? fmtLong(lokDag(docs[0].gesynct_op)) + " " + lokUur(docs[0].gesynct_op) : "—"}${S.driveAuto && S.driveAuto[p.id] && Date.now() - S.driveAuto[p.id] < 15000 ? " · wordt vernieuwd…" : ""}. Bij het openen van dit tabblad wordt de lijst automatisch vernieuwd als ze ouder is dan een uur; anders via "Vernieuwen"; foto's en video's worden niet opgesomd (die open je via de map).</p></div>` : `<div class="empty">${p.drive_url ? "Nog geen bestanden gevonden — klik op Vernieuwen." : "Nog geen map gekoppeld. \"Bestaande map koppelen\" zoekt in PROJECTEN naar een map met de naam uit het veld Drive-map (of de klantnaam)."}</div>`}</div>
       <div class="panel"><div class="panel-head"><h3>Gegevens</h3></div>
       <div class="panel-body"><div class="meta">

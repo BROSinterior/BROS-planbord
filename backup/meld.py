@@ -4,7 +4,7 @@ Meldt met de login van de verwerkingscomputer (zelfde instellingen en sleutelhan
 Stuurt nooit geheimen of klantgegevens mee: enkel per stap ok/fout en een korte uitleg, groottes en aantallen."""
 import json, os, subprocess, sys, time, urllib.request, urllib.error
 
-VERPLICHT = ("ssd", "db", "opslag", "code", "restic")   # moeten 'ok' zijn; drive en offsite mogen nog 'uit' staan
+VERPLICHT = ("ssd", "db", "opslag", "code", "restic")   # moeten 'ok' zijn; drive, gmail en offsite mogen nog 'uit' staan, gmail ook 'bezig'
 
 
 def lees(pad):
@@ -18,7 +18,7 @@ def lees(pad):
 
 def oordeel(stappen, enkel):
     if enkel != "alles":   # één stap op vraag: enkel die stap (en de SSD) telt
-        return all(s["status"] == "ok" for k, s in stappen.items() if k in ("ssd", enkel))
+        return all(s["status"] in ("ok", "bezig") for k, s in stappen.items() if k in ("ssd", enkel))
     if any(s["status"] in ("fout", "onvolledig") for s in stappen.values()):
         return False
     return all(stappen.get(k, {}).get("status") == "ok" for k in VERPLICHT)

@@ -330,6 +330,33 @@
   .doc .ico.xls { background: #1E7A45; } .doc .ico.doc { background: #2A5BC9; } .doc .ico.pdf { background: #B93A34; } .doc .ico.map { background: #8A6D2E; } .doc .ico.dwg { background: #5A5A6E; } .doc .ico.img { background: #7A4B9C; }
   .doc .n { font-weight: 500; font-size: 13px; }
   .doc .s { color: var(--muted); font-size: 12px; }
+  /* 1.93: Dossier › Projectmap als lijst (volledige bestandsnaam, per map inklapbaar, zoeken en filteren) */
+  .dl-bar { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin: 0 0 10px; }
+  .dl-zoek { flex: 1 1 220px; max-width: 340px; padding: 7px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: inherit; font: inherit; font-size: 13px; }
+  .dl-chips { display: flex; gap: 6px; flex-wrap: wrap; }
+  .dl-chip { border: 1px solid var(--line); background: var(--surface); color: inherit; border-radius: 999px; padding: 4px 10px; font: inherit; font-size: 12px; cursor: pointer; }
+  .dl-chip.on { border-color: var(--ink, currentColor); font-weight: 600; }
+  .dl-groep { border: 1px solid var(--line); border-radius: 8px; background: var(--surface); margin-bottom: 8px; overflow: hidden; }
+  .dl-groep > summary { cursor: pointer; padding: 9px 12px; display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; font-size: 13px; list-style: none; }
+  .dl-groep > summary::-webkit-details-marker { display: none; }
+  .dl-groep > summary::before { content: "▸"; color: var(--muted); }
+  .dl-groep[open] > summary::before { content: "▾"; }
+  .dl-groep > summary .dl-map { font-weight: 600; }
+  .dl-groep > summary .muted { font-size: 12px; }
+  .dl-kop, .dl-rij { display: grid; grid-template-columns: 26px minmax(0, 1fr) 92px 52px 120px; gap: 10px; align-items: center; padding: 7px 12px; }
+  .dl-kop { padding-top: 4px; padding-bottom: 4px; border-top: 1px solid var(--line); font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+  .dl-kop span:nth-child(n+4) { text-align: center; }
+  .dl-rij { border-top: 1px solid var(--line); }
+  .dl-rij.shared { background: var(--ok-soft, rgba(46, 125, 79, .08)); }
+  .dl-rij .ico { width: 26px; height: 30px; border-radius: 4px; display: grid; place-items: center; font-family: var(--font-mono); font-size: 9px; font-weight: 600; color: #fff; background: #5A5A6E; }
+  .dl-rij .ico.xls { background: #1E7A45; } .dl-rij .ico.doc { background: #2A5BC9; } .dl-rij .ico.pdf { background: #B93A34; } .dl-rij .ico.map { background: #8A6D2E; } .dl-rij .ico.img { background: #7A4B9C; }
+  .dl-naam { font-size: 13px; font-weight: 500; color: inherit; text-decoration: none; overflow-wrap: anywhere; line-height: 1.35; }
+  .dl-naam:hover { text-decoration: underline; }
+  .dl-dat { font-size: 12px; color: var(--muted); white-space: nowrap; }
+  .dl-rij .sw-lbl { display: flex; flex-direction: column; align-items: center; gap: 1px; font-size: 10px; color: var(--muted); cursor: pointer; }
+  .dl-rij input.sw { flex: none; }
+  .dl-aann { display: flex; justify-content: center; }
+  @media (max-width: 640px) { .dl-kop { display: none; } .dl-rij { grid-template-columns: 26px minmax(0, 1fr) auto auto; } .dl-dat { display: none; } }
   .drive-path { font-family: var(--font-mono); font-size: 12px; background: var(--surface-2); padding: 6px 10px; border-radius: 6px; display: inline-block; }
 
   /* ---------- gantt ---------- */
@@ -1048,40 +1075,40 @@
 <div class="toast" id="toast" role="status"></div>
 <div class="loader" id="loader" aria-live="polite"><div class="logo"><i class="base"></i><i class="fill" id="loaderFill"></i></div><div class="pct" id="loaderPct">0%</div><div class="msg" id="loaderMsg">Even geduld…</div></div>
 <script src="vendor/supabase-2.45.4.js"></script>
-<script src="config.js?v=1.92.1"></script>
-<script src="postcodes.js?v=1.92.1"></script>
+<script src="config.js?v=1.93.0"></script>
+<script src="postcodes.js?v=1.93.0"></script>
 <!-- 1.72: modules.js laadt deze onderdelen pas wanneer je ze opent (en anders kort na het opstarten):
      tekenmodule (tabblad Plannen): vendor/dxf-parser.js, symbolen.js, tekenen.js + plan2cad.js — niet verwijderen
      renders: renders.js · Excel: jszip, meetstaat-export.js, meetstaat-import.js -->
-<script src="modules.js?v=1.92.1"></script>
-<script src="agenda.js?v=1.92.1"></script>
-<script src="afspraken.js?v=1.92.1"></script>
-<script src="kp-beheer.js?v=1.92.1"></script>
-<script src="pv-beheer.js?v=1.92.1"></script>
-<script src="af-beheer.js?v=1.92.1"></script>
-<script src="deb-beheer.js?v=1.92.1"></script>
-<script src="verantwoordelijken.js?v=1.92.1"></script>
-<script src="yuki-beheer.js?v=1.92.1"></script>
-<script src="wacht.js?v=1.92.1"></script>
-<script src="navigatie.js?v=1.92.1"></script>
-<script src="mijnwerk.js?v=1.92.1"></script>
-<script src="uren-week.js?v=1.92.1"></script>
-<script src="fin-planning.js?v=1.92.1"></script>
-<script src="vergaderingen.js?v=1.92.1"></script>
-<script src="todo.js?v=1.92.1"></script>
-<script src="ontwerp.js?v=1.92.1"></script>
+<script src="modules.js?v=1.93.0"></script>
+<script src="agenda.js?v=1.93.0"></script>
+<script src="afspraken.js?v=1.93.0"></script>
+<script src="kp-beheer.js?v=1.93.0"></script>
+<script src="pv-beheer.js?v=1.93.0"></script>
+<script src="af-beheer.js?v=1.93.0"></script>
+<script src="deb-beheer.js?v=1.93.0"></script>
+<script src="verantwoordelijken.js?v=1.93.0"></script>
+<script src="yuki-beheer.js?v=1.93.0"></script>
+<script src="wacht.js?v=1.93.0"></script>
+<script src="navigatie.js?v=1.93.0"></script>
+<script src="mijnwerk.js?v=1.93.0"></script>
+<script src="uren-week.js?v=1.93.0"></script>
+<script src="fin-planning.js?v=1.93.0"></script>
+<script src="vergaderingen.js?v=1.93.0"></script>
+<script src="todo.js?v=1.93.0"></script>
+<script src="ontwerp.js?v=1.93.0"></script>
 <!-- 1.72: app.js opgesplitst — deze drie horen erbij en laden vóór app.js -->
-<script src="meetstaat.js?v=1.92.1"></script>
-<script src="werf.js?v=1.92.1"></script>
-<script src="facturatie.js?v=1.92.1"></script>
-<script src="reserve.js?v=1.92.1"></script>
-<script src="commissie.js?v=1.92.1"></script>
-<script src="productie.js?v=1.92.1"></script>
-<script src="oplevering.js?v=1.92.1"></script>
-<script src="naservice-weergave.js?v=1.92.1"></script>
-<script src="naservice.js?v=1.92.1"></script>
-<script src="info-weergave.js?v=1.92.1"></script>
-<script src="arbeiders.js?v=1.92.1"></script>
-<script src="app.js?v=1.92.1"></script>
+<script src="meetstaat.js?v=1.93.0"></script>
+<script src="werf.js?v=1.93.0"></script>
+<script src="facturatie.js?v=1.93.0"></script>
+<script src="reserve.js?v=1.93.0"></script>
+<script src="commissie.js?v=1.93.0"></script>
+<script src="productie.js?v=1.93.0"></script>
+<script src="oplevering.js?v=1.93.0"></script>
+<script src="naservice-weergave.js?v=1.93.0"></script>
+<script src="naservice.js?v=1.93.0"></script>
+<script src="info-weergave.js?v=1.93.0"></script>
+<script src="arbeiders.js?v=1.93.0"></script>
+<script src="app.js?v=1.93.0"></script>
 </body>
 </html>
