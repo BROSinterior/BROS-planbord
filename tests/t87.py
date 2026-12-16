@@ -28,7 +28,7 @@ FO = pg("select nr from fasen where naam='Oplevering'")[0]; FW = pg("select nr f
 
 # ====================== databank ======================
 r = psql_file(REPO + "/sql/076_oplevering_traject.sql")
-ok("script 076: schemaversie 76 en opnieuw uitvoerbaar", r.returncode == 0 and re.search(r"2\|1\|7[6-9]", r.stdout), (r.stdout[-200:], r.stderr[-400:]))
+ok("script 076: schemaversie 76 en opnieuw uitvoerbaar", r.returncode == 0 and re.search(r"2\|1\|(7[6-9]|[89][0-9])", r.stdout), (r.stdout[-200:], r.stderr[-400:]))
 ok("fasen Oplevering en Waarborgtermijn achteraan, met standaardtaken (oplevering ter plaatse = afspraak op de werf)", FW == FO + 1 and FO > 14
    and pg("select array_agg(afspraak order by volgorde) from standaardtaken where fase_nr=%s", (FO,))[0] == ["werf", None, None] and pg("select count(*) from standaardtaken where fase_nr=%s", (FW,))[0] == 2)
 pg("update projecten set status='lopend', fase_nr=14 where id=%s", (P,), f=None)

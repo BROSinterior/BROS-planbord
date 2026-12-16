@@ -3,7 +3,7 @@
    Statische webapp op Supabase (login, live-synchronisatie, rechten)
    ===================================================================== */
 if (window.top !== window.self) { try { window.top.location.replace(window.location.href); } catch (e) { document.documentElement.innerHTML = ""; } }   // niet in een vreemd frame (clickjacking)
-const APP_VERSION = "1.91.0";
+const APP_VERSION = "1.92.0";
 const PROJ_STATUS = { offerte: "In offerte", lopend: "Lopend", on_hold: "On hold", voorlopig: "Voorlopig opgeleverd", afgerond: "Opgeleverd", verloren: "Verloren" };   // 1.87 (script 076): voorlopig opgeleverd; 'afgerond' = (definitief) opgeleverd
 /** 1.87: bij 'voorlopig' het label van het traject: restpunten of waarborgtermijn (tot wanneer) */
 const projTraject = (p) => { if (!p || p.status !== "voorlopig" || !p.voorlopig_opgeleverd_op) return ""; if (!p.restpunten_af_op) return "restpunten";
@@ -927,9 +927,39 @@ function renderSetPassword() {
 /* 1.48: het Drive-script laat elk uur een hartslag achter (onderhoud: Supabase wakker houden, back-up, bewaking); valt die stil, dan zie je het hier */
 function hartslagMelding() {
   if (!isBeheer()) return "";
-  const h = S.instellingen && S.instellingen.hartslag && S.instellingen.hartslag.value; if (!h || !h.drive) return "";   // nog geen script 1.48 online: niets tonen
-  const uur = (Date.now() - new Date(h.drive).getTime()) / 3600000; if (!(uur > 6)) return "";
-  return `<div class="notice" style="margin-bottom:16px;border-color:var(--warn)"><b>Het Drive-script draait niet meer</b> — laatste teken van leven ${fmtLong(lokDag(h.drive))} om ${lokUur(h.drive)}. Daardoor gebeuren mails, de back-up en het wakker houden van de database niet. Open het script (script.google.com, als brosburo@gmail.com) en voer <code>onderhoudInstall</code> uit; vraagt Google om toestemming, geef die dan opnieuw.</div>`;
+  const h = S.instellingen && S.instellingen.hartslag && S.instellingen.hartslag.value; if (!h || !h.drive) return backupMelding();   // nog geen script 1.48 online: niets tonen
+  const uur = (Date.now() - new Date(h.drive).getTime()) / 3600000; if (!(uur > 6)) return backupMelding();
+  return `<div class="notice" style="margin-bottom:16px;border-color:var(--warn)"><b>Het Drive-script draait niet meer</b> — laatste teken van leven ${fmtLong(lokDag(h.drive))} om ${lokUur(h.drive)}. Daardoor gebeuren mails, de back-up en het wakker houden van de database niet. Open het script (script.google.com, als brosburo@gmail.com) en voer <code>onderhoudInstall</code> uit; vraagt Google om toestemming, geef die dan opnieuw.</div>` + backupMelding();
+}
+/* 1.92 (script 080): de nachtelijke back-up op de Mac mini meldt zich in instellingen 'backup_macmini'. Waarschuwing voor beheer
+   als de laatste geslaagde back-up ouder is dan 30 uur of de laatste poging mislukte; zolang hij niet geïnstalleerd is: niets. */
+const BACKUP_STAP = { ssd: "SSD", db: "database", opslag: "bestanden", drive: "Google Drive", code: "code", restic: "versleutelde opslag", offsite: "kopie buiten kantoor", hersteltest: "hersteltest" };
+function backupStatus(nu = Date.now()) {
+  const b = S.instellingen && S.instellingen.backup_macmini && S.instellingen.backup_macmini.value; if (!b || !b.laatste_poging) return null;
+  const okUur = b.laatste_ok ? (nu - new Date(b.laatste_ok).getTime()) / 3600000 : Infinity;
+  const stappen = (b.info && b.info.stappen) || {};
+  const mis = Object.keys(stappen).filter(k => stappen[k] && (stappen[k].status === "fout" || stappen[k].status === "onvolledig"));
+  return { b, okUur, mis, goed: okUur <= 30 && b.ok !== false };
+}
+function backupMelding() {
+  if (!isBeheer()) return "";
+  const s = backupStatus(); if (!s || s.goed) return "";
+  const st = (s.b.info && s.b.info.stappen) || {};
+  const wat = s.mis.map(k => `${esc(BACKUP_STAP[k] || k)}: ${esc(st[k].detail || st[k].status)}`).join(" · ");
+  const sinds = s.b.laatste_ok ? `laatste geslaagde back-up ${fmtLong(lokDag(s.b.laatste_ok))} om ${lokUur(s.b.laatste_ok)}` : "nog geen geslaagde back-up";
+  return `<div class="notice" style="margin-bottom:16px;border-color:var(--warn)" data-backup-melding="1"><b>Back-up op de Mac mini niet in orde</b> — ${sinds}; laatste poging ${fmtLong(lokDag(s.b.laatste_poging))} om ${lokUur(s.b.laatste_poging)}.${wat ? `<br>${wat}` : ""}<br>Zie backup/LEESMIJ.md › "Als de back-up niet lukt".</div>`;
+}
+/* Instellingen › Back-up (Mac mini): de stand van de laatste nacht, per stap (enkel lezen) */
+function vBackupPaneel() {
+  const s = backupStatus();
+  if (!s) return `<div class="panel" style="margin-bottom:16px" data-backup-paneel="1"><div class="panel-head"><h3>Back-up (Mac mini)</h3><span class="pill st-offerte">nog niet geïnstalleerd</span></div><div class="panel-body muted" style="font-size:12px">Elke nacht een volledige, versleutelde kopie van database, accounts, bestanden, Google Drive en code op de SSD van de Mac mini. Installeren: zie backup/LEESMIJ.md.</div></div>`;
+  const st = (s.b.info && s.b.info.stappen) || {};
+  const kleur = (x) => x === "ok" ? "st-afgerond" : x === "uit" ? "st-offerte" : "st-verloren";
+  const naam = (x) => ({ ok: "ok", fout: "fout", onvolledig: "onvolledig", uit: "nog niet ingesteld" })[x] || x;
+  const rij = (k) => `<tr><td>${esc(BACKUP_STAP[k] || k)}</td><td><span class="pill ${kleur(st[k].status)}">${esc(naam(st[k].status))}</span></td><td class="muted" style="font-size:12px">${esc(st[k].detail || "")}</td></tr>`;
+  const wanneer = (t) => t ? `${fmtLong(lokDag(t))} om ${lokUur(t)}` : "nog nooit";
+  return `<div class="panel" style="margin-bottom:16px" data-backup-paneel="1"><div class="panel-head"><div><h3>Back-up (Mac mini)</h3><div class="muted" style="font-size:12px;margin-top:2px">Laatste geslaagde back-up: ${wanneer(s.b.laatste_ok)} · laatste poging: ${wanneer(s.b.laatste_poging)}${s.b.info && s.b.info.duur_s != null ? ` (${Math.round(s.b.info.duur_s / 60)} min)` : ""}</div></div><span class="pill ${s.goed ? "st-afgerond" : "st-verloren"}">${s.goed ? "in orde" : "niet in orde"}</span></div>
+    <div class="tw"><table class="t"><tbody>${Object.keys(st).map(rij).join("")}</tbody></table></div></div>`;
 }
 function vOverzicht() {
   const ps = projects(), lopend = ps.filter(p => p.status === "lopend" || p.status === "voorlopig");   // 1.87: voorlopig opgeleverd telt nog als lopend werk
@@ -1377,6 +1407,7 @@ function vInstellingen() {
       <div class="field"><label for="dr_secret">Secret (zelfde als in het script)</label><input id="dr_secret" type="password" value="${esc(driveCfg().secret || "")}"></div>
       <div class="field span2"><div class="actions"><button class="btn primary" data-act="drive-save">Bewaren</button><button class="btn" data-act="drive-test">Verbinding testen</button><button class="btn" data-act="agenda-test" title="Kan het Drive-script afspraken in de Google Agenda van brosburo zetten?">Agenda testen</button><span class="muted" style="font-size:12px">Het script staat in de map <code>drive/Code.gs</code>; de installatie staat bovenaan in dat bestand. Nieuwe projecten krijgen daarna automatisch hun map met de sjabloonbestanden.</span></div></div>
     </div></div></div>
+  ${vBackupPaneel()}
   ${vPortaalBeheer()}
   ${vAssistentBeheer()}
   ${typeof vVergaderInstellingen === "function" ? vVergaderInstellingen() : ""}

@@ -2268,6 +2268,7 @@ function onderhoud(volledig) {
   const cache = CacheService.getScriptCache();
   if (!cache.get("hartslag")) { cache.put("hartslag", "1", 3000); try { hartslag(); } catch (e) { Logger.log("Hartslag: " + e); } try { triggersHerstellen(); } catch (e) { Logger.log("Triggers: " + e); } }
   if (!volledig) return;   // yukiSync/documentenDigest: enkel de hartslag (hun eigen werk heeft de tijd nodig); back-up en bewaking via onderhoudUur
+  try { macminiBackupControle(); } catch (e) { Logger.log("Back-up Mac mini: " + e); }   // 1.92 (script 080): mail als de nachtelijke back-up niet in orde is
   try { opleveringHerinneringen(); } catch (e) { Logger.log("Oplevering herinneringen: " + e); }   // 1.85 (script 074): één herinnering per niet-bevestigd document
   const props = PropertiesService.getScriptProperties(); const nu = Date.now(), WEEK = 7 * 86400000;
   if (nu - Number(props.getProperty("BACKUP_LAATST") || 0) > WEEK) {
@@ -2277,6 +2278,28 @@ function onderhoud(volledig) {
   if (nu - Number(props.getProperty("GEZONDHEID_LAATST") || 0) > WEEK || (props.getProperty("BACKUP_FOUTEN") && !props.getProperty("BACKUP_GEMELD"))) {
     try { gezondheid(); props.setProperty("GEZONDHEID_LAATST", String(nu)); props.setProperty("BACKUP_GEMELD", props.getProperty("BACKUP_FOUTEN") ? "1" : ""); } catch (e) { Logger.log("Bewaking: " + e); }
   }
+}
+/* 1.92 (script 080): de nachtelijke back-up op de Mac mini meldt zich in instellingen 'backup_macmini' (backup/bros-backup.sh).
+   Mail (één keer per probleem) als er 30 uur geen geslaagde back-up was of als de laatste poging mislukte. Niet geïnstalleerd: niets. */
+function macminiBackupControle(nu) {
+  nu = nu || Date.now();
+  const r = pbAdmin("/rest/v1/instellingen?key=eq.backup_macmini&select=value", "get") || [];
+  const b = r[0] && r[0].value; if (!b || !b.laatste_poging) return "";
+  const props = PropertiesService.getScriptProperties();
+  const okUur = b.laatste_ok ? (nu - new Date(b.laatste_ok).getTime()) / 3600000 : Infinity;
+  if (okUur <= 30 && b.ok !== false) { if (props.getProperty("MACMINI_GEMELD")) props.deleteProperty("MACMINI_GEMELD"); return "ok"; }
+  const st = (b.info && b.info.stappen) || {};
+  const mis = Object.keys(st).filter(k => st[k] && (st[k].status === "fout" || st[k].status === "onvolledig"));
+  const sleutel = (b.laatste_ok || "nooit") + "|" + (okUur > 30 ? "stil" : "") + "|" + mis.join(",");
+  if (props.getProperty("MACMINI_GEMELD") === sleutel) return "al gemeld";
+  const tijd = (t) => Utilities.formatDate(new Date(t), "Europe/Brussels", "dd/MM/yyyy HH:mm");
+  const txt = "Planbord — back-up op de Mac mini\n\n" + (b.laatste_ok ? "Laatste geslaagde back-up: " + tijd(b.laatste_ok) : "Nog geen geslaagde back-up.") + "\nLaatste poging: " + tijd(b.laatste_poging) + "\n\n"
+    + (mis.length ? "Wat niet lukte:\n" + mis.map(k => "- " + k + ": " + String(st[k].detail || st[k].status).slice(0, 300)).join("\n") + "\n\n" : "")
+    + (okUur > 30 ? "De Mac mini heeft sinds meer dan 30 uur geen geslaagde back-up gemeld (uitgeschakeld, geen stroom, SSD los of geen internet?).\n\n" : "")
+    + "Wat te doen: backup/LEESMIJ.md in de repository, hoofdstuk 'Als de back-up niet lukt'. Deze mail komt één keer per probleem; in het Planbord staat de stand onder Instellingen › Back-up (Mac mini).";
+  GmailApp.sendEmail(YUKI.REPORT_TO, "Planbord: back-up Mac mini niet in orde", txt);
+  props.setProperty("MACMINI_GEMELD", sleutel);
+  return "gemeld";
 }
 /* eigen uurtrigger voor het onderhoud — wordt automatisch aangemaakt bij het eerste gebruik van het Planbord na deze versie (doPost) */
 function onderhoudUur() { onderhoud(true); }

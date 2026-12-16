@@ -2,6 +2,26 @@
 
 De nieuwste versie staat bovenaan. (Vanaf 1.48 houdt `version.json` enkel de laatste versie bij; het Planbord vraagt dat bestand elke 5 minuten op.)
 
+## 1.92.0 — 2026-12-16 (databasescript 080, nieuw drive/Code.gs online zetten, pushen; daarna backup/installeer.sh op de Mac mini)
+
+**Nachtelijke back-up op de Mac mini** (continuïteitsplan fase 2: pakketten B, C, D, F en G).
+- **Elke nacht om 02:30**, op de versleutelde SSD:
+  - de volledige database (schema, functies, beveiligingsregels, data) met de leesrol `bros_backup`;
+  - alle accounts (`auth.users`) en bestandsgegevens;
+  - alle bestanden uit de 11 buckets;
+  - Google Drive (alleen-lezen koppeling);
+  - een spiegel van de GitHub-repository.
+- **Versleuteld en met versies:** alles gaat in één ontdubbelde restic-opslag. Bewaard: 30 dagen, 12 weken, 24 maanden. Elke zondag een volledige controle.
+- **Hersteltest** de eerste nacht van elke maand: de laatste dump terugzetten in een tijdelijke databank en elke tabel natellen. Plus een steekproef van 5 % van de opslag.
+- **In het Planbord** (enkel beheer):
+  - Instellingen › *Back-up (Mac mini)* toont de laatste nacht per stap;
+  - op het Overzicht verschijnt een waarschuwing als er 30 uur geen geslaagde back-up was of de laatste poging mislukte.
+- **Drive-script:** één mail per probleem met de back-up (`macminiBackupControle`, in het uurlijkse onderhoud).
+- **Veilig:** de leesrol kan niets schrijven (alleen-lezen sessies). Geheimen staan enkel in de sleutelhanger van de Mac mini. De scripts formatteren of wissen nooit iets buiten de back-upmap en schrijven niets als de SSD niet aangesloten is.
+- **Draaiboek bij een ramp:** `backup/HERSTEL.md`. **Installeren:** `backup/LEESMIJ.md`.
+- **Databasescript `sql/080_backup.sql`:** controle `1 | 0 | 80`. **Drive-script:** Code.gs opnieuw plakken en een nieuwe versie implementeren.
+- **Tests:** `tests/t92.py` draait de echte scripts (back-up, hersteltest, veiligheidscontroles) en `tests/t92_gs.js`. GitHub installeert daarvoor restic en rclone.
+
 ## 1.91.0 — 2026-12-09 (databasescript 079, nieuw drive/Code.gs online zetten, pushen)
 
 **De aanbrenger ziet zijn commissie in zijn portaal.**

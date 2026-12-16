@@ -1,0 +1,95 @@
+# Nachtelijke back-up op de Mac mini (1.92)
+
+Elke nacht om 02:30 maakt de Mac mini een volledige, versleutelde kopie van alles wat BROS nodig heeft om na een ramp terug op te starten. Dit is pakket B, C, D, F en G uit het continuïteitsplan (fase 2).
+
+## 1. Wat de back-up doet
+
+| Stap | Wat | Hoe | Leest | Schrijft |
+|---|---|---|---|---|
+| ssd | controleert of de SSD aangesloten is, niet de interne schijf is en niet vol zit | `df`, merkteken `.bros-backup-doel` | — | — |
+| db | database: schema, functies, beveiligingsregels en data (public), accounts en bestandsgegevens (auth, storage) | `pg_dump` met de leesrol `bros_backup` | Supabase | `spiegel/db/` |
+| opslag | alle bestanden uit de 11 buckets | `rclone sync` Supabase → SSD | Supabase Storage | `spiegel/opslag/` |
+| drive | Google Drive van brosburo (Google Docs als Word/Excel/PowerPoint) | `rclone sync` met een alleen-lezen koppeling | Google Drive | `spiegel/drive/` |
+| code | spiegel van de GitHub-repository | `git clone --mirror` | GitHub | `spiegel/code/` |
+| restic | versleutelde, ontdubbelde momentopname van de hele spiegel; bewaarschema 30 dagen, 12 weken, 24 maanden; elke zondag een volledige controle | `restic` | SSD | `restic/` |
+| offsite | kopie buiten het kantoor (pakket E, staat nog uit) | `restic copy` | SSD | cloud |
+| hersteltest | de eerste nacht van elke maand: laatste dump terugzetten in een tijdelijke databank en natellen (zie HERSTEL.md) | `hersteltest.sh` | SSD | tijdelijk, daarna gewist |
+
+Het resultaat komt in het Planbord (**Instellingen › Back-up (Mac mini)**). Beheerders zien op het Overzicht een waarschuwing als er 30 uur geen geslaagde back-up was. Het Drive-script stuurt dan één mail per probleem.
+
+**Wat de back-up nooit doet:** iets wijzigen of wissen in Supabase, Google Drive of GitHub, schijven formatteren, of iets buiten de map `BROS-backup` op de SSD aanraken. `rclone sync` werkt alleen van de bron naar de SSD. Wat in de bron verdwijnt, verdwijnt ook uit de spiegel, maar blijft in de restic-momentopnamen volgens het bewaarschema.
+
+**Waar staat wat:**
+
+- Scripts en instellingen (geen geheimen): `~/Library/Application Support/BROS-backup/`
+- Geheimen: sleutelhanger van de Mac mini, dienst `BROS-backup` (db-wachtwoord, s3-sleutel-id, s3-geheim, restic-wachtwoord, drive-token)
+- Back-up: `/Volumes/<SSD>/BROS-backup/` (spiegel, restic, logboek)
+- Logboek: `~/Library/Logs/BROS-backup.log`
+
+## 2. Vooraf, eenmalig en zelf (systeeminstellingen)
+
+1. **FileVault aan** op de Mac mini (Systeeminstellingen › Privacy en beveiliging › FileVault). Herstelsleutel in de wachtwoordkluis.
+2. **Energie:** "Start automatisch op na stroomonderbreking" aan en "Voorkom automatisch in slaap gaan" aan (Systeeminstellingen › Energie). Met FileVault aan wacht de Mac mini na een stroomonderbreking op het wachtwoord; de waarschuwing in het Planbord laat dat zien.
+3. **De SSD:** moet APFS zijn en versleuteld. Versleutelen wist niets: Finder › rechtsklik op de SSD › *Codeer "…"*. Zet dat wachtwoord in de kluis. **Is de SSD geen APFS (bv. exFAT), formatteer dan niet zomaar:** kijk eerst na wat erop staat en beslis samen. Het installatiescript formatteert nooit.
+4. **Wachtwoordkluis** klaar, met een tweede vertrouwenspersoon (pakket H).
+
+## 3. Supabase voorbereiden
+
+1. **Databasescript 080** uitvoeren (zoals altijd: `bash deploy/online-zetten.sh`, of plakken in de SQL Editor). Controle: `1 | 0 | 80`. Staat er bij het middelste getal iets anders dan 0, voer dan `select * from public.backup_controle();` uit en bezorg het resultaat.
+2. **S3-toegang voor Storage:** Supabase › Storage › Settings › *S3 Connection*: zet het S3-protocol aan en maak een *access key* (naam `bros-backup-macmini`). Hou het venster open: het installatiescript vraagt de twee waarden. Deze sleutel geeft volledige toegang tot Storage; hij komt enkel in de sleutelhanger van de Mac mini en het script gebruikt hem alleen om te lezen. Intrekken kan altijd op dezelfde plek.
+3. **Session pooler:** Supabase › Connect › *Session pooler*: noteer de host (iets als `aws-0-eu-central-1.pooler.supabase.com`).
+
+## 4. Installeren
+
+Op de Mac mini, ingelogd als `bros`, in Terminal:
+
+```
+cd <map van de repository> && git pull
+bash backup/installeer.sh
+```
+
+Het script doet zeven stappen en vraagt enkel wat nog ontbreekt:
+
+1. installeert `postgresql@17` (enkel de programma's; de Postgres-dienst wordt niet gestart), `restic` en `rclone`;
+2. controleert de SSD (APFS, versleuteld, niet de interne schijf) en maakt de map `BROS-backup`;
+3. maakt de instellingen (project, pooler-host, S3-adres);
+4. zet de geheimen in de sleutelhanger:
+   - het **wachtwoord van de leesrol** wordt aangemaakt. Het script toont één regel `alter role bros_backup with login password '…';` die je zelf in de SQL Editor plakt en uitvoert;
+   - de **S3-sleutel** van stap 3.2;
+   - het **wachtwoord van de versleutelde back-up** wordt aangemaakt en één keer getoond. **Zet het in de wachtwoordkluis.** Zonder dit wachtwoord is de back-up onbruikbaar, ook voor jou;
+5. maakt de versleutelde opslag op de SSD;
+6. koppelt Google Drive (alleen lezen): log in de browser in als brosburo. Kan ook later met `bash backup/installeer.sh --drive`;
+7. zet de nachtelijke taak `be.bros.backup` (02:30) en biedt een eerste back-up aan.
+
+`bash backup/installeer.sh --controle` toont wat klaarstaat, zonder iets te wijzigen.
+
+## 5. Nakijken na de eerste nacht
+
+- Planbord › Instellingen › **Back-up (Mac mini)**: "in orde", met per stap een korte uitleg.
+- Of op de Mac mini: `cat "/Volumes/<SSD>/BROS-backup/logboek/laatste.json"`.
+
+## 6. Als de back-up niet lukt
+
+| Melding | Oorzaak | Wat te doen |
+|---|---|---|
+| ssd: back-upmap niet gevonden | SSD los of niet gekoppeld | SSD aansluiten; de volgende nacht loopt hij vanzelf. Meteen: `bash ~/Library/Application\ Support/BROS-backup/bros-backup.sh` |
+| ssd: bijna vol | minder dan 10 % vrij | Bewaarschema inkorten (`BEWAAR` in config.env) of een grotere SSD. Nooit zelf mappen in `restic/` wissen |
+| db: geen verbinding | internet weg, pooler-host gewijzigd, wachtwoord van bros_backup gewijzigd | Host nakijken in Supabase › Connect; wachtwoord opnieuw zetten: `security delete-generic-password -s BROS-backup -a db-wachtwoord` en `bash backup/installeer.sh` |
+| db: onvolledig, NIET leesbaar: … | een nieuw databasescript maakte een tabel zonder leesregel voor de back-up | In de SQL Editor: `select public.backup_rechten();` |
+| opslag: rclone … AccessDenied | S3-sleutel ingetrokken of S3 uitgeschakeld | Nieuwe sleutel (§3.2), oude uit de sleutelhanger halen en `installeer.sh` opnieuw |
+| drive: … invalid_grant | Google trok de koppeling in (wachtwoord gewijzigd) | `bash backup/installeer.sh --drive` |
+| restic: … wrong password | wachtwoord in de sleutelhanger klopt niet | Uit de kluis terugzetten: `security add-generic-password -U -s BROS-backup -a restic-wachtwoord -w` |
+| hersteltest: MISLUKT | de terugzetting gaf andere aantallen | Logboek bekijken en melden; de back-up zelf blijft bewaard |
+| geen melding in het Planbord, wel een lokaal logboek | de login van de verwerker werkt niet | `python3 ~/Library/Application\ Support/BROS-verwerker/bros_verwerker.py controle` |
+| geen enkele melding sinds dagen | Mac mini uit, slaapstand of wacht op FileVault na een stroomonderbreking | Mac mini aanzetten en inloggen |
+
+## 7. Met de hand
+
+```
+APP=~/Library/Application\ Support/BROS-backup
+bash "$APP/bros-backup.sh"                       # alles, zoals 's nachts
+bash "$APP/bros-backup.sh" --stap db             # één stap (telt niet als nachtelijke back-up)
+bash "$APP/bros-backup.sh" --stap hersteltest    # de hersteltest nu
+```
+
+Een update van de scripts: `git pull` en `bash backup/installeer.sh` (wat er al is, blijft).
