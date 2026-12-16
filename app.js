@@ -3,7 +3,7 @@
    Statische webapp op Supabase (login, live-synchronisatie, rechten)
    ===================================================================== */
 if (window.top !== window.self) { try { window.top.location.replace(window.location.href); } catch (e) { document.documentElement.innerHTML = ""; } }   // niet in een vreemd frame (clickjacking)
-const APP_VERSION = "1.93.0";
+const APP_VERSION = "1.94.0";
 const PROJ_STATUS = { offerte: "In offerte", lopend: "Lopend", on_hold: "On hold", voorlopig: "Voorlopig opgeleverd", afgerond: "Opgeleverd", verloren: "Verloren" };   // 1.87 (script 076): voorlopig opgeleverd; 'afgerond' = (definitief) opgeleverd
 /** 1.87: bij 'voorlopig' het label van het traject: restpunten of waarborgtermijn (tot wanneer) */
 const projTraject = (p) => { if (!p || p.status !== "voorlopig" || !p.voorlopig_opgeleverd_op) return ""; if (!p.restpunten_af_op) return "restpunten";
@@ -965,7 +965,7 @@ function hartslagMelding() {
 }
 /* 1.92 (script 080): de nachtelijke back-up op de Mac mini meldt zich in instellingen 'backup_macmini'. Waarschuwing voor beheer
    als de laatste geslaagde back-up ouder is dan 30 uur of de laatste poging mislukte; zolang hij niet geïnstalleerd is: niets. */
-const BACKUP_STAP = { ssd: "SSD", db: "database", opslag: "bestanden", drive: "Google Drive", gmail: "Gmail", code: "code", restic: "versleutelde opslag", offsite: "kopie buiten kantoor", hersteltest: "hersteltest" };
+const BACKUP_STAP = { ssd: "SSD", db: "database", opslag: "bestanden", drive: "Google Drive", gmail: "Gmail", code: "code", nood: "noodoverzicht", restic: "versleutelde opslag", offsite: "kopie buiten kantoor", hersteltest: "hersteltest" };
 function backupStatus(nu = Date.now()) {
   const b = S.instellingen && S.instellingen.backup_macmini && S.instellingen.backup_macmini.value; if (!b || !b.laatste_poging) return null;
   const okUur = b.laatste_ok ? (nu - new Date(b.laatste_ok).getTime()) / 3600000 : Infinity;

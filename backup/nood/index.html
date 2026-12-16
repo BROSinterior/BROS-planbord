@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BROS noodoverzicht</title>
+<!-- BROS noodoverzicht (1.94): leest data.js uit dezelfde map. Werkt zonder internet. Alleen lezen. -->
+<style>
+  :root { --bg: #F6F5F2; --surface: #fff; --line: #E3E0DA; --ink: #1F1E1C; --muted: #77736C; --accent: #2A5BC9; --ok: #2E7D4F; --ok-soft: #E6F2EA; --warn: #B7791F; --warn-soft: #FBF1DF; --bad: #B93A34; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #161615; --surface: #1F1F1E; --line: #34332F; --ink: #EDEBE6; --muted: #A29E96; --accent: #7EA3F2; --ok: #6FC591; --ok-soft: #1F3A2A; --warn: #E2A84C; --warn-soft: #3E2F12; --bad: #E58A84; } }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", sans-serif; background: var(--bg); color: var(--ink); }
+  a { color: var(--accent); }
+  header { position: sticky; top: 0; z-index: 5; background: var(--surface); border-bottom: 1px solid var(--line); padding: 10px 18px; display: flex; gap: 14px; align-items: center; flex-wrap: wrap; }
+  header h1 { font-size: 16px; margin: 0; letter-spacing: .02em; }
+  .stand { background: var(--warn-soft); color: var(--warn); border-radius: 999px; padding: 3px 10px; font-size: 12px; font-weight: 600; }
+  nav button, .chip { border: 1px solid var(--line); background: var(--surface); color: inherit; border-radius: 999px; padding: 5px 12px; font: inherit; font-size: 13px; cursor: pointer; }
+  nav button.on, .chip.on { border-color: var(--ink); font-weight: 600; }
+  input[type=search] { padding: 7px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: inherit; font: inherit; min-width: 240px; flex: 1; max-width: 420px; }
+  main { padding: 18px; max-width: 1280px; margin: 0 auto; }
+  .panel { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; margin-bottom: 14px; overflow: hidden; }
+  .panel > h2, .panel > .kop { margin: 0; padding: 10px 14px; font-size: 14px; border-bottom: 1px solid var(--line); display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+  .inhoud { padding: 10px 14px; }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { text-align: left; padding: 6px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); font-weight: 600; }
+  td.r, th.r { text-align: right; white-space: nowrap; }
+  tr.klik { cursor: pointer; } tr.klik:hover td { background: var(--bg); }
+  tr.sub td { background: var(--bg); font-weight: 600; }
+  .muted { color: var(--muted); } .klein { font-size: 12px; }
+  .pill { display: inline-block; border-radius: 999px; padding: 1px 8px; font-size: 11px; font-weight: 600; background: var(--bg); border: 1px solid var(--line); white-space: nowrap; }
+  .pill.lopend, .pill.akkoord, .pill.betaald, .pill.ok { background: var(--ok-soft); color: var(--ok); border-color: transparent; }
+  .pill.offerte, .pill.open { background: var(--warn-soft); color: var(--warn); border-color: transparent; }
+  .tabs { display: flex; gap: 6px; flex-wrap: wrap; margin: 10px 0 14px; }
+  .kaart { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px 18px; }
+  .kaart div b { display: block; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); font-weight: 600; }
+  .cijfers { display: flex; gap: 22px; flex-wrap: wrap; }
+  .cijfers div b { display: block; font-size: 18px; }
+  .notitie { white-space: pre-wrap; }
+  .leeg { padding: 18px; color: var(--muted); }
+  .breed { overflow-x: auto; }
+  @media (max-width: 700px) { main { padding: 10px; } th, td { padding: 5px 6px; } .verberg-gsm { display: none; } }
+  @media print { header nav, header input, .tabs { display: none; } body { background: #fff; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>BROS noodoverzicht</h1><span class="stand" id="stand"></span>
+  <nav id="nav"></nav>
+  <input type="search" id="zoek" placeholder="Zoek project, klant, adres, contact, gsm…" aria-label="Zoeken">
+</header>
+<main id="main"><div class="leeg">Gegevens laden…</div></main>
+<script src="data.js"></script>
+<script>
+"use strict";
+const D = window.NOOD;
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+const eur = (x) => { const v = Number(x) || 0; return (v < 0 ? "− " : "") + "€ " + Math.abs(v).toLocaleString("nl-BE", { minimumFractionDigits: 2, maximumFractionDigits: 2 }); };
+const num = (x) => (Number(x) || 0).toLocaleString("nl-BE", { maximumFractionDigits: 3 });
+const pct = (x) => x == null ? "" : (Number(x) * 100).toLocaleString("nl-BE", { maximumFractionDigits: 1 }) + " %";
+const dmy = (s) => { s = String(s || "").slice(0, 10); return /^\d{4}-\d\d-\d\d$/.test(s) ? s.slice(8, 10) + "/" + s.slice(5, 7) + "/" + s.slice(0, 4) : s; };
+const STATUS = { lopend: "Lopend", offerte: "Offerte", voorlopig: "Voorlopig opgeleverd", on_hold: "On hold", afgerond: "Afgerond", verloren: "Verloren" };
+const TABS = [["info", "Overzicht"], ["taken", "Taken"], ["meetstaat", "Meetstaat"], ["facturatie", "Facturatie"], ["werf", "Werf"], ["verslagen", "Verslagen"], ["documenten", "Documenten"]];
+if (!D) { $("#main").innerHTML = '<div class="leeg"><b>data.js ontbreekt of is niet leesbaar.</b> Staat deze map volledig offline beschikbaar in Google Drive?</div>'; throw new Error("geen data"); }
+const by = (k, key = "project_id") => { const m = {}; (D[k] || []).forEach((x) => (m[x[key]] = m[x[key]] || []).push(x)); return m; };
+const IX = { taken: by("taken"), notities: by("notities"), documenten: by("documenten"), meetstaat: by("meetstaat"), vorderingen: by("vorderingen"), betalingen: by("betalingen"),
+  af: by("aannemer_facturen"), gk: by("goedkeuringen"), wp: by("werfpunten"), wu: by("werf_updates"), cm: by("commissies"), pc: by("project_contacten") };
+const PROJ = Object.fromEntries(D.projecten.map((p) => [p.id, p]));
+const CON = Object.fromEntries(D.contacten.map((c) => [c.id, c]));
+const TEAM = Object.fromEntries(D.team.map((t) => [t.id, t]));
+const LOT = Object.fromEntries(D.loten.map((l) => [l.nr, l]));
+const FASE = Object.fromEntries((D.fasen || []).map((f) => [f.nr, f.naam]));
+const S = { view: "projecten", status: "actief", q: "" };
+$("#stand").textContent = "Stand van " + dmy(D.gemaakt) + " " + String(D.gemaakt).slice(11, 16) + " — alleen lezen";
+const tel = (x) => x ? `<a href="tel:${esc(String(x).replace(/[^+0-9]/g, ""))}">${esc(x)}</a>` : "";
+const mail = (x) => x ? `<a href="mailto:${esc(x)}">${esc(x)}</a>` : "";
+const pnaam = (p) => [p.nummer, p.klant].filter(Boolean).join(" · ") + (p.naam ? " — " + p.naam : "");
+const adres = (o, a = "adres", pc = "postcode", g = "gemeente") => [o[a], [o[pc], o[g]].filter(Boolean).join(" ")].filter(Boolean).join(", ");
+const signed = (r, v) => r.status === "minwerk" ? -Math.abs(v) : v;
+function msTot(rows) { let v = 0, k = 0, c = 0; rows.filter((r) => r.status !== "vervallen").forEach((r) => { const q = Number(r.hoeveelheid) || 0; v += signed(r, q * (Number(r.ep) || 0)); k += signed(r, q * (Number(r.kost_ep) || 0)); c += signed(r, q * ((Number(r.ep) || 0) - (Number(r.basis_ep) || 0))); }); return { v, k, c, m: v - k - c }; }
+
+function nav() {
+  $("#nav").innerHTML = [["projecten", "Projecten"], ["contacten", "Contacten"], ["team", "Team"]].map(([k, t]) => `<button class="${S.view === k || (k === "projecten" && S.view === "project") ? "on" : ""}" data-view="${k}">${t}</button>`).join(" ");
+}
+function past(s, q) { return !q || String(s).toLowerCase().includes(q); }
+function vProjecten() {
+  const q = S.q.trim().toLowerCase();
+  const actief = (p) => ["lopend", "offerte", "voorlopig", "on_hold"].includes(p.status);
+  const l = D.projecten.filter((p) => (S.status === "alle" || (S.status === "actief" ? actief(p) : p.status === S.status)) && past([p.nummer, p.klant, p.naam, p.adres, p.gemeente, p.gsm1, p.email1, p.drive_map].join(" "), q));
+  const chips = [["actief", "Actief"], ...Object.entries(STATUS), ["alle", "Alle"]].map(([k, t]) => `<button class="chip ${S.status === k ? "on" : ""}" data-status="${k}">${t} <span class="muted">${k === "alle" ? D.projecten.length : k === "actief" ? D.projecten.filter(actief).length : D.projecten.filter((p) => p.status === k).length}</span></button>`).join(" ");
+  return `<div class="tabs">${chips}</div><div class="panel"><div class="breed"><table><thead><tr><th>Project</th><th class="verberg-gsm">Adres</th><th>Klant</th><th>Status</th><th class="r verberg-gsm">Meetstaat</th></tr></thead><tbody>
+    ${l.map((p) => `<tr class="klik" data-p="${p.id}"><td><b>${esc(p.nummer || "")}</b> ${esc(p.naam || "")}</td><td class="verberg-gsm">${esc(adres(p))}</td><td>${esc(p.klant || "")}<div class="muted klein">${esc(p.gsm1 || "")}</div></td><td><span class="pill ${esc(p.status)}">${esc(STATUS[p.status] || p.status)}</span></td><td class="r verberg-gsm">${eur(msTot(IX.meetstaat[p.id] || []).v)}</td></tr>`).join("") || `<tr><td colspan="5" class="leeg">Geen projecten.</td></tr>`}
+  </tbody></table></div></div>`;
+}
+function vProject(p, tab) {
+  const kop = `<p class="klein"><a href="#">← Alle projecten</a></p><h2 style="margin:0 0 2px">${esc(pnaam(p))}</h2><div class="muted">${esc(adres(p))} · <span class="pill ${esc(p.status)}">${esc(STATUS[p.status] || p.status)}</span>${p.fase_nr != null ? " · fase " + esc(FASE[p.fase_nr] || p.fase_nr) : ""}</div>
+    <div class="tabs">${TABS.map(([k, t]) => `<button class="chip ${tab === k ? "on" : ""}" data-tab="${k}">${t}</button>`).join("")}</div>`;
+  return kop + ({ info: tInfo, taken: tTaken, meetstaat: tMeetstaat, facturatie: tFacturatie, werf: tWerf, verslagen: tVerslagen, documenten: tDocumenten })[tab](p);
+}
+function tInfo(p) {
+  const pc = IX.pc[p.id] || []; const t = msTot(IX.meetstaat[p.id] || []); const cm = IX.cm[p.id] || [];
+  const veld = (k, v) => v ? `<div><b>${k}</b>${v}</div>` : "";
+  return `<div class="panel"><h2>Gegevens</h2><div class="inhoud kaart">
+      ${veld("Klant", esc(p.klant) + (p.bedrijf ? "<br>" + esc(p.bedrijf) : ""))}${veld("Adres werf", esc(adres(p)))}${veld("Gsm", [tel(p.gsm1), tel(p.gsm2)].filter(Boolean).join("<br>"))}
+      ${veld("E-mail", [mail(p.email1), mail(p.email2)].filter(Boolean).join("<br>"))}${veld("Facturatie naar", [mail(p.factuur_email1), mail(p.factuur_email2)].filter(Boolean).join("<br>"))}
+      ${veld("Lead", esc(TEAM[p.lead] ? TEAM[p.lead].naam : ""))}${veld("Start – eind", p.start || p.eind ? dmy(p.start) + " – " + dmy(p.eind) : "")}
+      ${veld("Btw", p.btw_tarief != null ? esc(p.btw_tarief) + " %" : "")}${veld("Btw-nummer", esc(p.btw_nummer))}${veld("Drive-map", esc(p.drive_map))}
+      ${veld("Uren geboekt", D.uren && D.uren[p.id] ? num(D.uren[p.id]) + " u" : "")}</div>
+      ${p.notities ? `<div class="inhoud notitie">${esc(p.notities)}</div>` : ""}</div>
+    <div class="panel"><h2>Cijfers (excl. btw)</h2><div class="inhoud cijfers"><div><span class="muted">Klantprijs</span><b>${eur(t.v)}</b></div><div><span class="muted">Kostprijs</span><b>${eur(t.k)}</b></div><div><span class="muted">Marge</span><b>${eur(t.m)}</b></div>${t.c ? `<div><span class="muted">Commissie</span><b>${eur(t.c)}</b></div>` : ""}</div>
+      ${cm.length ? `<div class="inhoud klein">${cm.map((c) => `Commissie ${esc(c.partner)}: ${c.soort === "pct" ? num(c.waarde) + " % van de klantprijs" : eur(c.waarde)} · uitbetaald ${eur(c.uitbetaald)}`).join("<br>")}</div>` : ""}</div>
+    <div class="panel"><h2>Contacten bij dit project</h2>${pc.length ? `<div class="breed"><table><tbody>${pc.map((x) => { const c = CON[x.contact_id] || {}; return `<tr><td class="muted">${esc(x.rol)}</td><td><b>${esc(c.naam)}</b>${c.bedrijf ? "<br>" + esc(c.bedrijf) : ""}</td><td>${tel(c.gsm || c.tel)}</td><td>${mail(c.email)}</td></tr>`; }).join("")}</tbody></table></div>` : `<div class="leeg">Geen contacten gekoppeld.</div>`}</div>`;
+}
+function tTaken(p) {
+  const l = IX.taken[p.id] || []; const open = l.filter((t) => t.status !== "done"), klaar = l.filter((t) => t.status === "done");
+  const rij = (t) => `<tr><td>${esc(t.titel)}${t.afspraak ? `<div class="muted klein">afspraak ${esc(dmy(t.van))} ${esc(String(t.van || "").slice(11, 16))}${t.adres ? " · " + esc(t.adres) : ""}</div>` : ""}${t.notitie ? `<div class="muted klein notitie">${esc(t.notitie)}</div>` : ""}</td><td>${esc(TEAM[t.wie] ? TEAM[t.wie].naam : "")}</td><td class="r">${esc(dmy(t.eind))}</td><td>${esc(t.status)}</td></tr>`;
+  return `<div class="panel"><h2>Open taken <span class="muted">${open.length}</span></h2>${open.length ? `<div class="breed"><table><thead><tr><th>Taak</th><th>Wie</th><th class="r">Tegen</th><th>Status</th></tr></thead><tbody>${open.map(rij).join("")}</tbody></table></div>` : `<div class="leeg">Geen open taken.</div>`}</div>
+    ${klaar.length ? `<details class="panel"><summary class="kop" style="cursor:pointer;padding:10px 14px">Afgewerkte taken (${klaar.length})</summary><div class="breed"><table><tbody>${klaar.map(rij).join("")}</tbody></table></div></details>` : ""}`;
+}
+function tMeetstaat(p) {
+  const rows = IX.meetstaat[p.id] || []; if (!rows.length) return `<div class="panel"><div class="leeg">Geen meetstaat.</div></div>`;
+  const t = msTot(rows); const lots = [...new Set(rows.map((r) => r.lot))].sort((a, b) => a - b);
+  return `<div class="panel"><h2>Meetstaat <span class="muted klein">excl. btw · klantprijs ${eur(t.v)} · kost ${eur(t.k)} · marge ${eur(t.m)}</span></h2><div class="breed"><table><thead><tr><th>Code</th><th>Omschrijving</th><th class="r">Hoev.</th><th class="r verberg-gsm">Kost EP</th><th class="r verberg-gsm">Marge</th><th class="r">Klant EP</th><th class="r">Totaal</th><th>Status</th></tr></thead><tbody>
+    ${lots.map((nr) => { const rs = rows.filter((r) => r.lot === nr); const lt = msTot(rs);
+      return `<tr class="sub"><td colspan="6">${esc(nr)} · ${esc(LOT[nr] ? LOT[nr].naam : "")}</td><td class="r">${eur(lt.v)}</td><td></td></tr>` + rs.map((r) => `<tr style="${r.status === "vervallen" ? "opacity:.5" : ""}"><td class="muted">${esc(r.code)}</td><td>${esc(r.omschrijving)}${r.locatie ? `<div class="muted klein">${esc(r.locatie)}</div>` : ""}</td><td class="r">${num(r.hoeveelheid)} ${esc(r.eenheid || "")}</td><td class="r verberg-gsm">${r.kost_ep != null ? eur(r.kost_ep) : ""}</td><td class="r verberg-gsm">${pct(r.marge)}</td><td class="r">${eur(r.ep)}${Number(r.commissie) > 0 ? ` <span class="pill" title="inclusief commissie">C</span>` : ""}</td><td class="r">${eur(signed(r, (Number(r.hoeveelheid) || 0) * (Number(r.ep) || 0)))}</td><td><span class="pill ${esc(r.status)}">${esc(r.status)}</span></td></tr>`).join(""); }).join("")}
+    <tr class="sub"><td colspan="6">Totaal</td><td class="r">${eur(t.v)}</td><td></td></tr></tbody></table></div></div>`;
+}
+function tFacturatie(p) {
+  const vs = IX.vorderingen[p.id] || [], bs = IX.betalingen[p.id] || [], af = IX.af[p.id] || [], gk = IX.gk[p.id] || [];
+  const betaald = (v) => bs.filter((b) => b.vordering_id === v.id).reduce((s, b) => s + (Number(b.bedrag) || 0), 0);
+  return `<div class="panel"><h2>Facturen aan de klant</h2>${vs.length ? `<div class="breed"><table><thead><tr><th>Nr</th><th>Datum</th><th>Omschrijving</th><th class="r">Excl.</th><th class="r">Incl.</th><th class="r">Betaald</th><th class="r">Open</th><th>Status</th></tr></thead><tbody>
+      ${vs.map((v) => `<tr><td>${esc(v.factuurnummer || v.nr)}</td><td>${esc(dmy(v.datum))}</td><td>${esc(v.omschrijving)}</td><td class="r">${eur(v.excl)}</td><td class="r">${eur((Number(v.excl) || 0) + (Number(v.btw) || 0))}</td><td class="r">${eur(betaald(v))}</td><td class="r">${v.open != null ? eur(v.open) : ""}</td><td><span class="pill ${esc(v.status)}">${esc(v.status)}</span></td></tr>`).join("")}</tbody></table></div>` : `<div class="leeg">Nog geen facturen.</div>`}</div>
+    <div class="panel"><h2>Goedkeuringen en voorstellen</h2>${gk.length ? `<div class="breed"><table><tbody>${gk.map((g) => `<tr><td>${esc(g.soort)}</td><td>${esc(g.titel)}</td><td class="r">${g.excl != null ? eur(g.excl) : ""}</td><td>${esc(dmy(g.voorgelegd_op))}</td><td><span class="pill ${esc(g.status)}">${esc(g.status)}</span>${g.beslist_naam ? ` <span class="muted klein">${esc(g.beslist_naam)} ${esc(dmy(g.beslist_op))}</span>` : ""}</td></tr>`).join("")}</tbody></table></div>` : `<div class="leeg">Geen.</div>`}</div>
+    <div class="panel"><h2>Facturen van aannemers</h2>${af.length ? `<div class="breed"><table><tbody>${af.map((f) => `<tr><td>${esc(f.aannemer)}</td><td>${esc(f.nummer)}</td><td>${esc(dmy(f.datum))}</td><td>${esc(f.omschrijving)}</td><td class="r">${eur(f.excl)}</td><td><span class="pill ${esc(f.status)}">${esc(f.status)}</span></td><td>${f.pdf ? bestandLink("aannemerfacturen/" + f.pdf, "pdf") : ""}</td></tr>`).join("")}</tbody></table></div>` : `<div class="leeg">Geen.</div>`}</div>`;
+}
+function tWerf(p) {
+  const wp = IX.wp[p.id] || [], wu = IX.wu[p.id] || [];
+  return `<div class="panel"><h2>Werfpunten <span class="muted">${wp.length}</span></h2>${wp.length ? `<div class="breed"><table><thead><tr><th>#</th><th>Punt</th><th>Ruimte</th><th>Wie</th><th>Deadline</th><th>Status</th></tr></thead><tbody>${wp.map((w) => `<tr><td>${esc(w.nr)}</td><td>${esc(w.titel || "")}${w.omschrijving && w.omschrijving !== w.titel ? `<div class="muted klein">${esc(w.omschrijving)}</div>` : ""}</td><td>${esc(w.ruimte || "")}</td><td>${esc(CON[w.contact_id] ? CON[w.contact_id].naam : "")}</td><td>${esc(dmy(w.deadline))}</td><td><span class="pill ${esc(w.status)}">${esc(w.status)}</span></td></tr>`).join("")}</tbody></table></div>` : `<div class="leeg">Geen werfpunten.</div>`}</div>
+    <div class="panel"><h2>Werfupdates</h2>${wu.length ? wu.map((u) => `<div class="inhoud"><b>${esc(u.week)}</b><div class="notitie">${esc(u.tekst)}</div></div>`).join("") : `<div class="leeg">Geen.</div>`}</div>`;
+}
+function tVerslagen(p) {
+  const l = IX.notities[p.id] || [];
+  return l.length ? l.map((n) => `<div class="panel"><div class="kop"><b>${esc(n.titel || n.soort || "Notitie")}</b><span class="muted">${esc(dmy(n.datum))}${n.klant ? " · zichtbaar voor de klant" : ""}</span></div><div class="inhoud notitie">${esc(n.inhoud)}</div></div>`).join("") : `<div class="panel"><div class="leeg">Geen verslagen of notities.</div></div>`;
+}
+function bestandLink(pad, tekst) { return `<a href="bestanden/${pad.split("/").map(encodeURIComponent).join("/")}" target="_blank">${esc(tekst)}</a>`; }
+function tDocumenten(p) {
+  const docs = IX.documenten[p.id] || []; const map = p.drive_map || ("PROJECTEN/" + (p.klant || ""));
+  const groepen = [...new Set(docs.map((d) => d.pad || ""))];
+  const lokaal = (d) => D.drive_basis + [map, d.pad, d.naam].filter(Boolean).join("/").split("/").map(encodeURIComponent).join("/");
+  const pb = (D.bestanden || {})[p.id] || []; const bucketNaam = { werf: "Werffoto's", overeenkomsten: "Overeenkomsten en productietekeningen", opleveringen: "Oplevering", ontwerp: "Ontwerp", aannemerfacturen: "Facturen van aannemers", portaal: "Portaal", plan2cad: "Plan2CAD", renders: "Renders", offertes: "Offertes" };
+  return `<div class="panel"><h2>Documenten in Google Drive <span class="muted klein">${esc(map)}</span></h2>
+      <div class="inhoud klein muted">"Openen" werkt zonder internet als de map PROJECTEN op deze computer offline beschikbaar is in Google Drive; "online" opent Drive in de browser. Google Docs/Sheets openen enkel online.</div>
+      ${docs.length ? `<div class="breed"><table><tbody>${groepen.map((g) => `<tr class="sub"><td colspan="3">${esc(g || "Hoofdmap")}</td></tr>` + docs.filter((d) => (d.pad || "") === g).map((d) => { const gd = /google-apps/.test(d.mime || "");
+        return `<tr><td>${gd ? esc(d.naam) : `<a href="${lokaal(d)}" target="_blank">${esc(d.naam)}</a>`}${d.klant ? ` <span class="pill ok">klant</span>` : ""}${d.aannemers ? ` <span class="pill ok">aannemers</span>` : ""}</td><td class="muted klein">${esc(dmy(d.gewijzigd))}</td><td class="r">${d.url ? `<a href="${esc(d.url)}" target="_blank">online</a>` : ""}</td></tr>`; }).join("")).join("")}</tbody></table></div>` : `<div class="leeg">Geen documenten.</div>`}</div>
+    <div class="panel"><h2>Bestanden uit het Planbord <span class="muted">${pb.length}</span></h2>${pb.length ? `<div class="breed"><table><tbody>${[...new Set(pb.map((f) => f.b))].map((b) => `<tr class="sub"><td colspan="2">${esc(bucketNaam[b] || b)}</td></tr>` + pb.filter((f) => f.b === b).map((f) => `<tr><td>${bestandLink(f.pad, f.naam)}</td><td class="r muted klein">${num(f.kb)} kB</td></tr>`).join("")).join("")}</tbody></table></div>` : `<div class="leeg">Geen bestanden.</div>`}</div>`;
+}
+function vContacten() {
+  const q = S.q.trim().toLowerCase();
+  const l = D.contacten.filter((c) => c.actief !== false && past([c.naam, c.bedrijf, c.contactpersoon, c.email, c.gsm, c.tel, c.gemeente, c.vakgebied, c.soort].join(" "), q));
+  return `<div class="panel"><h2>Contacten <span class="muted">${l.length}</span></h2><div class="breed"><table><thead><tr><th>Naam</th><th>Soort</th><th>Gsm / tel</th><th>E-mail</th><th class="verberg-gsm">Adres</th></tr></thead><tbody>
+    ${l.slice(0, 1000).map((c) => `<tr><td><b>${esc(c.naam)}</b>${c.contactpersoon ? `<div class="muted klein">${esc(c.contactpersoon)}</div>` : ""}${c.vakgebied ? `<div class="muted klein">${esc(c.vakgebied)}</div>` : ""}</td><td>${esc(c.soort || "")}</td><td>${tel(c.gsm)}${c.tel ? "<br>" + tel(c.tel) : ""}</td><td>${mail(c.email)}</td><td class="verberg-gsm">${esc(adres(c))}</td></tr>`).join("")}</tbody></table></div></div>`;
+}
+function vTeam() {
+  return `<div class="panel"><h2>Team</h2><div class="breed"><table><tbody>${D.team.filter((t) => t.actief).map((t) => `<tr><td><b>${esc(t.naam)}</b></td><td>${esc(t.functie || t.rol)}</td><td>${mail(t.email)}</td></tr>`).join("")}</tbody></table></div></div>`;
+}
+function render() {
+  nav();
+  const h = decodeURIComponent(location.hash.slice(1)).split("/");
+  if (h[0] === "p" && PROJ[h[1]]) { S.view = "project"; $("#main").innerHTML = vProject(PROJ[h[1]], TABS.some(([k]) => k === h[2]) ? h[2] : "info"); }
+  else { if (S.view === "project") S.view = "projecten"; $("#main").innerHTML = S.view === "contacten" ? vContacten() : S.view === "team" ? vTeam() : vProjecten(); }
+  nav();
+}
+document.addEventListener("click", (e) => {
+  const t = e.target.closest("[data-view],[data-status],[data-p],[data-tab]"); if (!t) return;
+  if (t.dataset.view) { S.view = t.dataset.view; if (location.hash) location.hash = ""; else render(); }
+  else if (t.dataset.status) { S.status = t.dataset.status; render(); }
+  else if (t.dataset.p) location.hash = "p/" + t.dataset.p + "/info";
+  else if (t.dataset.tab) { const h = location.hash.slice(1).split("/"); location.hash = "p/" + h[1] + "/" + t.dataset.tab; }
+});
+$("#zoek").addEventListener("input", (e) => { S.q = e.target.value; if (S.view === "project") { S.view = "projecten"; location.hash = ""; } else render(); });
+window.addEventListener("hashchange", () => { window.scrollTo(0, 0); render(); });
+render();
+</script>
+</body>
+</html>

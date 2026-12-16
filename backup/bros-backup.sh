@@ -3,11 +3,11 @@
 # LEEST enkel uit Supabase (database via de leesrol bros_backup, bestanden), Google Drive (alleen-lezen) en GitHub.
 # SCHRIJFT enkel in de back-upmap op de SSD en meldt het resultaat in het Planbord. Wist of formatteert nooit iets anders.
 #   bash bros-backup.sh                 alle stappen (zo draait hij elke nacht om 02:30)
-#   bash bros-backup.sh --stap db       één stap: db, opslag, drive, gmail, code, restic, offsite, hersteltest
+#   bash bros-backup.sh --stap db       één stap: db, opslag, drive, gmail, code, nood, restic, offsite, hersteltest
 #   bash bros-backup.sh --niet-melden   niets naar het Planbord sturen (proefrun)
 # Werkt met de bash 3.2 van macOS. Geheimen komen uit de sleutelhanger (dienst BROS-backup), nooit uit bestanden of de opdrachtregel.
 set -uo pipefail
-VERSIE="1.93.0"
+VERSIE="1.94.0"
 HIER="$(cd "$(dirname "$0")" && pwd)"
 APP="${BROS_BACKUP_APP:-$HOME/Library/Application Support/BROS-backup}"
 CONF="$APP/config.env"
@@ -67,12 +67,18 @@ fi
 mkdir -p "$SP/db" "$SP/opslag" "$SP/drive" "$SP/code" "$DOEL/logboek" 2>/dev/null || true
 
 # ---------- 1. database: schema + data (public), accounts en bestandsgegevens (auth, storage) ----------
-stap_db() {
-  local pw pf c onl excl t extra tabs
-  pw="$(geheim db-wachtwoord)"; [ -n "$pw" ] || { zet db fout "databasewachtwoord ontbreekt in de sleutelhanger (BROS-backup / db-wachtwoord)"; return; }
+# verbinding met de leesrol: wachtwoord uit de sleutelhanger in een tijdelijk pgpass-bestand (nooit op de opdrachtregel)
+pg_klaar() {
+  [ -n "${PGPASSFILE:-}" ] && [ -s "$PGPASSFILE" ] && return 0
+  local pw pf; pw="$(geheim db-wachtwoord)"; [ -n "$pw" ] || return 1
   pf="$TMPW/pgpass"; ( umask 077; printf '%s:%s:%s:%s:%s\n' "$DB_HOST" "$DB_PORT" "$DB_NAME" "$DB_USER" "$(printf '%s' "$pw" | sed 's/\\/\\\\/g; s/:/\\:/g')" > "$pf" ); pw=""
   export PGPASSFILE="$pf" PGSSLMODE="${DB_SSL:-require}" PGCONNECT_TIMEOUT=30 PGAPPNAME="bros-backup"
-  c="host=$DB_HOST port=$DB_PORT dbname=$DB_NAME user=$DB_USER"
+}
+DSN="host=$DB_HOST port=$DB_PORT dbname=$DB_NAME user=$DB_USER"
+stap_db() {
+  local c onl excl t extra tabs
+  pg_klaar || { zet db fout "databasewachtwoord ontbreekt in de sleutelhanger (BROS-backup / db-wachtwoord)"; return; }
+  c="$DSN"
   if ! onl="$(psql "$c" -tAX -v ON_ERROR_STOP=1 -c "select coalesce(string_agg(tabel || ' (' || probleem || ')', ', '), '') from public.backup_controle()" 2>"$TMPW/psql.err")"; then
     zet db fout "geen verbinding met de database: $(head -1 "$TMPW/psql.err")"; return; fi
   excl=""; for t in $(psql "$c" -tAX -c "select tabel from public.backup_controle()" 2>/dev/null); do excl="$excl --exclude-table-data=$t"; done
@@ -150,6 +156,16 @@ stap_code() {
   zet code ok "laatste commit $(git -C "$g" log -1 --format='%h %s' 2>/dev/null | cut -c1-60)"
 }
 
+# ---------- 4b. noodoverzicht: leesbare kopie zonder internet, in Google Drive (BROS/Noodoverzicht) ----------
+stap_nood() {
+  [ -n "${NOOD_MAP:-}" ] || { zet nood uit "noodoverzicht nog niet ingesteld (installeer.sh --nood)"; return; }
+  [ -d "$(dirname "$NOOD_MAP")" ] || { zet nood fout "map $(dirname "$NOOD_MAP") niet gevonden — draait Google Drive voor desktop?"; return; }
+  pg_klaar || { zet nood fout "databasewachtwoord ontbreekt"; return; }
+  local uit
+  if uit="$(NOOD_DSN="$DSN" "${NOOD_PY:-python3}" "$HIER/nood.py" "$NOOD_MAP" "$SP" "$HIER/nood/index.html" 2>&1)"; then zet nood ok "$(printf '%s' "$uit" | tail -1)"
+  else zet nood fout "$(printf '%s' "$uit" | tail -1)"; fi
+}
+
 # ---------- 5. versleutelde, ontdubbelde momentopname (restic) + bewaarschema ----------
 stap_restic() {
   [ -f "$REPO/config" ] || { zet restic fout "restic-opslag niet gevonden ($REPO) — voer installeer.sh uit"; return; }
@@ -179,6 +195,7 @@ if [ "$SSD_OK" = 1 ]; then
   doen drive && stap_drive
   doen gmail && stap_gmail
   doen code && stap_code
+  doen nood && stap_nood
   doen restic && stap_restic
   doen offsite && stap_offsite
   # hersteltest: de eerste nacht van elke maand (of op vraag)

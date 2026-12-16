@@ -19,7 +19,7 @@ Statische webapp (geen build-stap) op een Supabase-database.
 | `mijnwerk.js` | hoofdtabblad Mijn werk (1.73) |
 | `naservice.js`, `naservice-weergave.js` | naservice: tabblad en overzicht in het Planbord; gedeelde weergave (lijn, stappen, historiek) voor Planbord en portalen (1.77) |
 | `tests/` | de testsuite (databank, Planbord en portalen in een browser, Drive-script): `bash tests/alles.sh` — zie tests/README.md; GitHub draait ze bij elke push |
-| `backup/` | nachtelijke, versleutelde back-up op de Mac mini (database, accounts, bestanden, Google Drive, Gmail, code) met maandelijkse hersteltest (1.92, script 080) — installeren: backup/LEESMIJ.md; bij een ramp: backup/HERSTEL.md |
+| `backup/` | nachtelijke, versleutelde back-up op de Mac mini (database, accounts, bestanden, Google Drive, Gmail, code) en het noodoverzicht zonder internet met maandelijkse hersteltest (1.92, script 080) — installeren: backup/LEESMIJ.md; bij een ramp: backup/HERSTEL.md |
 | `deploy/` | `versie.sh` (versienummer overal) en `online-zetten.sh` (databasescripts en Drive-script, na jouw akkoord) — zie deploy/LEESMIJ.md |
 | `config.js` | koppeling met de database — **hier de Project URL en anon-sleutel invullen** |
 | `version.json` | versienummer (enkel de laatste versie); de app meldt een nieuwe versie aan wie ze open heeft |

@@ -3,6 +3,7 @@
 #   bash installeer.sh            installeren of bijwerken (vraagt wat nog ontbreekt; wat er al is, blijft)
 #   bash installeer.sh --drive    Google Drive (alleen-lezen) koppelen of opnieuw koppelen
 #   bash installeer.sh --gmail    het Gmail-archief instellen (app-wachtwoord) of het wachtwoord vervangen
+#   bash installeer.sh --nood     het noodoverzicht (leesbare kopie zonder internet, in Google Drive) instellen
 #   bash installeer.sh --controle enkel controleren wat er klaarstaat (verandert niets)
 # FORMATTEERT EN WIST NOOIT IETS. Verandert geen systeeminstellingen (FileVault, energie): die zet je zelf (LEESMIJ.md §2).
 # Geheimen gaan enkel naar de sleutelhanger van de Mac mini (dienst BROS-backup); je typt ze nooit in een chat.
@@ -62,6 +63,25 @@ gmail_koppelen() {
   else APW=""; echo "  Gmail weigert dit adres of wachtwoord (of IMAP staat uit in de Gmail-instellingen). Niets bewaard."; return 1; fi
 }
 if [ "$MODUS" = "--gmail" ]; then gmail_koppelen; exit $?; fi
+
+nood_instellen() {
+  [ -f "$CONF" ] || { echo "  Voer eerst de volledige installatie uit (zonder --nood)."; return 1; }
+  # shellcheck disable=SC1090
+  . "$CONF"
+  local BASIS="" k
+  for k in "$HOME"/Library/CloudStorage/GoogleDrive-*/"Mijn Drive" "$HOME"/Library/CloudStorage/GoogleDrive-*/"My Drive"; do
+    [ -d "$k/BROS/PROJECTEN" ] && { BASIS="$k/BROS"; break; }
+  done
+  if [ -z "$BASIS" ]; then echo "  Google Drive voor desktop met de map BROS/PROJECTEN niet gevonden. Open Google Drive voor desktop (ingelogd als het account van de projectmappen) en voer daarna 'bash installeer.sh --nood' uit."; return 1; fi
+  local MAP="$BASIS/Noodoverzicht"
+  if [ -d "$MAP" ] && [ -n "$(ls -A "$MAP" 2>/dev/null)" ] && [ ! -f "$MAP/.bros-noodoverzicht" ]; then echo "  $MAP bestaat al en is niet van het noodoverzicht — niets aangeraakt. Hernoem die map eerst."; return 1; fi
+  local PY="python3" V="$HOME/Library/Application Support/BROS-verwerker/plan2cad-venv/bin/python"
+  if [ -x "$V" ] && "$V" -c "import pymupdf" 2>/dev/null; then PY="$V"; echo "  pdf's per project: ja (PyMuPDF van Plan2CAD)"; else echo "  pdf's per project: nee (PyMuPDF niet gevonden; de app werkt wel)"; fi
+  grep -v -e '^NOOD_MAP=' -e '^NOOD_PY=' "$CONF" > "$CONF.nieuw"; printf 'NOOD_MAP="%s"\nNOOD_PY="%s"\n' "$MAP" "$PY" >> "$CONF.nieuw"; cat "$CONF.nieuw" > "$CONF"; rm -f "$CONF.nieuw"
+  echo "  Noodoverzicht: $MAP (elke nacht vernieuwd)."
+  echo "  Op je laptop: Google Drive › BROS › rechtsklik op 'Noodoverzicht' en op 'PROJECTEN' › Offline beschikbaar."
+}
+if [ "$MODUS" = "--nood" ]; then nood_instellen; exit $?; fi
 
 echo "1/7 Programma's (Homebrew): postgresql@17 (pg_dump en de hersteltest), restic, rclone"
 brew install postgresql@17 restic rclone >/dev/null 2>&1 || brew upgrade postgresql@17 restic rclone >/dev/null 2>&1 || true
@@ -152,14 +172,17 @@ if [ -f "$BACKUP_DOEL/restic/config" ]; then echo "  bestaat al: $BACKUP_DOEL/re
 elif [ "$NIEUW_RESTIC" = 1 ] || [ ! -e "$BACKUP_DOEL/restic" ]; then restic -r "$BACKUP_DOEL/restic" init -q && echo "  aangemaakt: $BACKUP_DOEL/restic"
 else echo "  $BACKUP_DOEL/restic bestaat maar is geen restic-opslag — niets aangeraakt. Kijk na wat erin staat."; exit 1; fi
 
-echo "6/7 Google Drive en Gmail (alleen lezen)"
+echo "6/7 Google Drive, Gmail en het noodoverzicht"
 if heeft drive-token; then echo "  Google Drive: gekoppeld"
 else JN="$(vraag "Google Drive nu koppelen? (j/n)")"; if [ "$JN" = "j" ]; then drive_koppelen; else echo "  later: bash installeer.sh --drive"; fi; fi
 if heeft gmail-app-wachtwoord; then echo "  Gmail: ingesteld"
 else JN="$(vraag "Gmail-archief nu instellen? (j/n)")"; if [ "$JN" = "j" ]; then gmail_koppelen || echo "  later: bash installeer.sh --gmail"; else echo "  later: bash installeer.sh --gmail"; fi; fi
+if grep -q '^NOOD_MAP=' "$CONF" 2>/dev/null; then echo "  Noodoverzicht: ingesteld"
+else nood_instellen || echo "  later: bash installeer.sh --nood"; fi
 
 echo "7/7 Scripts en nachtelijke taak (02:30)"
-for f in bros-backup.sh hersteltest.sh meld.py gmail.py; do cp "$HIER/$f" "$APP/$f"; done
+for f in bros-backup.sh hersteltest.sh meld.py gmail.py nood.py; do cp "$HIER/$f" "$APP/$f"; done
+mkdir -p "$APP/nood" && cp "$HIER/nood/index.html" "$APP/nood/index.html"
 cp "$HIER/../tests/lib/stubs.sql" "$APP/supabase-basis.sql"
 chmod 700 "$APP"/*.sh
 cat > "$PLIST" <<PLEOF

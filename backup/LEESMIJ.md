@@ -1,4 +1,4 @@
-# Nachtelijke back-up op de Mac mini (1.92, Gmail sinds 1.93)
+# Nachtelijke back-up op de Mac mini (1.92, Gmail sinds 1.93, noodoverzicht sinds 1.94)
 
 Elke nacht om 02:30 maakt de Mac mini een volledige, versleutelde kopie van alles wat BROS nodig heeft om na een ramp terug op te starten. Dit is pakket B, C, D, F en G uit het continuïteitsplan (fase 2).
 
@@ -11,6 +11,7 @@ Elke nacht om 02:30 maakt de Mac mini een volledige, versleutelde kopie van alle
 | opslag | alle bestanden uit de 11 buckets | `rclone sync` Supabase → SSD | Supabase Storage | `spiegel/opslag/` |
 | drive | Google Drive van brosburo (Google Docs als Word/Excel/PowerPoint) | `rclone sync` met een alleen-lezen koppeling | Google Drive | `spiegel/drive/` |
 | gmail | alle mails (map *Alle berichten*: alles behalve spam en prullenbak), één .eml per bericht | `gmail.py` via IMAP, alleen lezen, hooguit 1 GB per nacht | Gmail | `spiegel/gmail/` |
+| nood | **noodoverzicht**: een leesbare kopie van het Planbord die zonder internet werkt (app + pdf per project), zie §9 | `nood.py` met de leesrol | database, spiegel | Google Drive › BROS/Noodoverzicht |
 | code | spiegel van de GitHub-repository | `git clone --mirror` | GitHub | `spiegel/code/` |
 | restic | versleutelde, ontdubbelde momentopname van de hele spiegel; bewaarschema 30 dagen, 12 weken, 24 maanden; elke zondag een volledige controle | `restic` | SSD | `restic/` |
 | offsite | kopie buiten het kantoor (pakket E, staat nog uit) | `restic copy` | SSD | cloud |
@@ -108,3 +109,28 @@ Een update van de scripts: `git pull` en `bash backup/installeer.sh` (wat er al 
 - **Sneller een volledige kopie?** Eén keer een export via https://takeout.google.com (enkel *Mail*). Die telt niet mee voor de IMAP-daglimiet. Bewaar het bestand op de SSD in `BROS-backup/takeout/`.
 - **Een archief, geen spiegel:** een mail die in Gmail gewist wordt, blijft in het archief staan.
 - **Openen:** een .eml-bestand opent met Mail (dubbelklik). Terugzetten in een mailbox: zie HERSTEL.md, scenario D.
+
+## 9. Noodoverzicht (zonder internet)
+
+Elke nacht maakt de Mac mini na de back-up een **leesbare kopie van het Planbord** in Google Drive, in de map **BROS/Noodoverzicht**:
+
+- **`index.html`**: een app die je opent met een dubbelklik, ook zonder internet. Ze toont:
+  - de projecten die actief zijn of in de laatste 12 maanden liepen, met zoeken;
+  - per project: gegevens en contacten, taken, de meetstaat met kost, marge en commissie, de facturatie, werfpunten, verslagen en documenten;
+  - alle contacten (met gsm- en maillinks) en het team.
+- **`bestanden/`**: de bestanden uit het Planbord zelf (werffoto's, overeenkomsten, opleveringen, ontwerpen, aannemersfacturen, offertes, renders). Geluidsopnames en kastickets zitten er niet bij.
+- **`pdf/`**: per project één pdf, voor de gsm.
+- De **documenten uit de Drive-projectmappen** worden gelinkt naar `BROS/PROJECTEN/…`. Ze openen zonder internet als die map offline beschikbaar is; anders via "online".
+
+**Eenmalig instellen**
+
+1. Op de Mac mini: `bash backup/installeer.sh --nood`. Google Drive voor desktop moet daar draaien, ingelogd als het account van de projectmappen.
+2. Op je laptop: Finder › Google Drive › BROS. Rechtsklik op **Noodoverzicht** en op **PROJECTEN** › *Offline beschikbaar maken*.
+3. Op je gsm: in de Drive-app de pdf's van je lopende projecten › ⋮ › *Offline beschikbaar maken*.
+
+**Goed om te weten**
+
+- **Alleen lezen.** De stand is die van de vorige nacht; ze staat bovenaan in de app.
+- **Vertrouwelijk.** Het overzicht bevat klantgegevens, prijzen, kost, marge en commissie. Het staat enkel in jullie Google Drive en op toestellen met FileVault en een code.
+- **Eigen map.** Het script schrijft enkel in de map met het merkteken `.bros-noodoverzicht`. Een bestaande map zonder dat merkteken raakt het nooit aan. Wat uit het Planbord verdwijnt, verdwijnt ook uit `bestanden/` en `pdf/` van het noodoverzicht, maar blijft in de back-up op de SSD.
+- **Pdf's** maakt het script met PyMuPDF uit de Plan2CAD-omgeving van de verwerker. Ontbreekt die, dan werkt de app wel, maar komen er geen pdf's.

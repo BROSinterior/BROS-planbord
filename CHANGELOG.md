@@ -2,6 +2,19 @@
 
 De nieuwste versie staat bovenaan. (Vanaf 1.48 houdt `version.json` enkel de laatste versie bij; het Planbord vraagt dat bestand elke 5 minuten op.)
 
+## 1.94.0 — 2026-12-16 (pushen; geen databasescript; op de Mac mini: backup/installeer.sh --nood)
+
+**Noodoverzicht: het Planbord lezen zonder internet** (`backup/nood.py`, `backup/nood/index.html`).
+- **Elke nacht** maakt de Mac mini na de back-up de map **BROS/Noodoverzicht** in Google Drive. Daarin:
+  - een **app** (`index.html`, opent met een dubbelklik, zonder internet) met de projecten die actief zijn of in de laatste 12 maanden liepen;
+  - per project: gegevens, contacten, taken, meetstaat met kost, marge en commissie, facturatie, werfpunten, verslagen en documenten. Plus alle contacten en het team, met zoeken.
+- **Bestanden uit het Planbord** zitten erbij: werffoto's, overeenkomsten, opleveringen, ontwerpen, aannemersfacturen, offertes en renders. Opnames en kastickets niet.
+- **De documenten uit de Drive-projectmappen** openen zonder internet als PROJECTEN offline beschikbaar is.
+- **Per project een pdf** voor de gsm (Drive-app › Offline beschikbaar maken).
+- **Klantprijzen zoals in het Planbord:** dezelfde rekenregel, ook met commissie (getest per post).
+- **Alleen lezen:** leest met de leesrol `bros_backup` en schrijft enkel in de eigen map (merkteken). Nieuwe stap *noodoverzicht* in Instellingen › Back-up (Mac mini).
+- **Tests:** `tests/t94.py` (27 controles: selectie, prijzen, bestanden, pdf, eigen map, de app via file:// zonder netwerk, de stap in de nachtelijke back-up).
+
 ## 1.93.0 — 2026-12-16 (pushen; geen databasescript)
 
 **Dossier › Projectmap op Google Drive: een overzichtelijke lijst in plaats van tegels.**
