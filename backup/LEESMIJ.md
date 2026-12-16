@@ -35,7 +35,7 @@ Het resultaat komt in het Planbord (**Instellingen › Back-up (Mac mini)**). Be
 
 ## 3. Supabase voorbereiden
 
-1. **Databasescript 080** uitvoeren (zoals altijd: `bash deploy/online-zetten.sh`, of plakken in de SQL Editor). Controle: `1 | 0 | 80`. Staat er bij het middelste getal iets anders dan 0, voer dan `select * from public.backup_controle();` uit en bezorg het resultaat.
+1. **Databasescripts 080 en 081** uitvoeren (zoals altijd: `bash deploy/online-zetten.sh`, of plakken in de SQL Editor). Controle van 081: `0 | 81`. Staat er bij het eerste getal iets anders dan 0, voer dan `select * from public.backup_controle();` uit en bezorg het resultaat. (Na enkel 080 kan het middelste getal hoger dan 0 zijn door interne hulptabellen van Supabase; 081 laat die buiten de controle.)
 2. **S3-toegang voor Storage:** Supabase › Storage › Settings › *S3 Connection*: zet het S3-protocol aan en maak een *access key* (naam `bros-backup-macmini`). Hou het venster open: het installatiescript vraagt de twee waarden. Deze sleutel geeft volledige toegang tot Storage; hij komt enkel in de sleutelhanger van de Mac mini en het script gebruikt hem alleen om te lezen. Intrekken kan altijd op dezelfde plek.
 3. **Session pooler:** Supabase › Connect › *Session pooler*: noteer de host (iets als `aws-0-eu-central-1.pooler.supabase.com`).
 

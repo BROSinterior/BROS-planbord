@@ -80,6 +80,10 @@ revoke all on function public.backup_rechten() from public, anon, authenticated;
 select public.backup_rechten() as rechten_gezet;
 
 -- welke tabellen bros_backup niet (volledig) kan lezen — leeg = alles in orde
+-- (1.92.1: script 081 beperkt de controle tot wat de back-up meeneemt; opnieuw uitvoeren van 080 overschrijft dat niet)
+do $do$ begin
+  if to_regprocedure('public.backup_tabellen_extra()') is null then
+    execute $f$
 create or replace function public.backup_controle()
 returns table (tabel text, probleem text) language sql stable set search_path = public as $$
   with b as (select rolbypassrls as bypass from pg_roles where rolname = 'bros_backup')
@@ -92,7 +96,10 @@ returns table (tabel text, probleem text) language sql stable set search_path = 
          or (c.relrowsecurity and not b.bypass
              and not exists (select 1 from pg_policies p where p.schemaname = n.nspname and p.tablename = c.relname and p.policyname = 'bros_backup_lezen')))
   order by 1
-$$;
+$$
+    $f$;
+  end if;
+end $do$;
 revoke all on function public.backup_controle() from public, anon, authenticated;
 grant execute on function public.backup_controle() to bros_backup;
 

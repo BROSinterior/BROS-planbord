@@ -7,7 +7,7 @@
 #   bash bros-backup.sh --niet-melden   niets naar het Planbord sturen (proefrun)
 # Werkt met de bash 3.2 van macOS. Geheimen komen uit de sleutelhanger (dienst BROS-backup), nooit uit bestanden of de opdrachtregel.
 set -uo pipefail
-VERSIE="1.92.0"
+VERSIE="1.92.1"
 HIER="$(cd "$(dirname "$0")" && pwd)"
 APP="${BROS_BACKUP_APP:-$HOME/Library/Application Support/BROS-backup}"
 CONF="$APP/config.env"
@@ -68,7 +68,7 @@ mkdir -p "$SP/db" "$SP/opslag" "$SP/drive" "$SP/code" "$DOEL/logboek" 2>/dev/nul
 
 # ---------- 1. database: schema + data (public), accounts en bestandsgegevens (auth, storage) ----------
 stap_db() {
-  local pw pf c onl excl t
+  local pw pf c onl excl t extra tabs
   pw="$(geheim db-wachtwoord)"; [ -n "$pw" ] || { zet db fout "databasewachtwoord ontbreekt in de sleutelhanger (BROS-backup / db-wachtwoord)"; return; }
   pf="$TMPW/pgpass"; ( umask 077; printf '%s:%s:%s:%s:%s\n' "$DB_HOST" "$DB_PORT" "$DB_NAME" "$DB_USER" "$(printf '%s' "$pw" | sed 's/\\/\\\\/g; s/:/\\:/g')" > "$pf" ); pw=""
   export PGPASSFILE="$pf" PGSSLMODE="${DB_SSL:-require}" PGCONNECT_TIMEOUT=30 PGAPPNAME="bros-backup"
@@ -79,8 +79,12 @@ stap_db() {
   # shellcheck disable=SC2086
   if ! pg_dump "$c" -Fc --enable-row-security --no-owner --schema=public $excl -f "$SP/db/public.dump.part" 2>"$TMPW/pgd.err"; then
     zet db fout "pg_dump public: $(grep -m1 -i error "$TMPW/pgd.err" || head -1 "$TMPW/pgd.err")"; rm -f "$SP/db/public.dump.part"; return; fi
+  # accounts en bestandslijst: enkel de tabellen die tellen (script 081), niet de interne hulptabellen van Supabase
+  extra="$(psql "$c" -tAX -c "select array_to_string(public.backup_tabellen_extra(), ' ')" 2>/dev/null)"
+  [ -n "$extra" ] || extra="auth.users auth.identities storage.buckets storage.objects"
+  tabs=""; for t in $extra; do tabs="$tabs --table=$t"; done
   # shellcheck disable=SC2086
-  if ! pg_dump "$c" -Fc --enable-row-security --data-only --schema=auth --schema=storage $excl -f "$SP/db/accounts.dump.part" 2>"$TMPW/pgd2.err"; then
+  if ! pg_dump "$c" -Fc --enable-row-security --data-only $tabs $excl -f "$SP/db/accounts.dump.part" 2>"$TMPW/pgd2.err"; then
     zet db fout "pg_dump accounts: $(grep -m1 -i error "$TMPW/pgd2.err" || head -1 "$TMPW/pgd2.err")"; rm -f "$SP/db/accounts.dump.part"; return; fi
   pg_dump "$c" --schema-only --no-owner --no-privileges --schema=public -f "$SP/db/schema.sql.part" 2>/dev/null && mv "$SP/db/schema.sql.part" "$SP/db/schema.sql"
   # wat pg_dump met --schema=public niet meeneemt: realtime-publicatie en de beveiligingsregels op storage.objects (zie HERSTEL.md)

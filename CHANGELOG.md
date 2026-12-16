@@ -2,6 +2,16 @@
 
 De nieuwste versie staat bovenaan. (Vanaf 1.48 houdt `version.json` enkel de laatste versie bij; het Planbord vraagt dat bestand elke 5 minuten op.)
 
+## 1.92.1 — 2026-12-16 (databasescript 081, pushen)
+
+**Back-up: de controle kijkt enkel naar wat telt.**
+- In productie gaf script 080 `1 | 19 | 80`: de leesrol kon 19 interne hulptabellen van Supabase niet lezen. Het gaat om passkeys, migraties, half afgewerkte uploads en analytics in `auth` en `storage`. Supabase maakt die zelf aan en een herstel heeft ze niet nodig.
+- De accounts (`auth.users`, `auth.identities`), de buckets en de bestandslijst (`storage.buckets`, `storage.objects`) waren wel leesbaar.
+- `backup_controle()` kijkt nu enkel naar alle tabellen in `public` en die vier tabellen. De back-up neemt uit `auth` en `storage` ook enkel die vier mee.
+- Script 080 opnieuw uitvoeren overschrijft deze controle niet meer.
+- **Databasescript `sql/081_backup_controle.sql`:** controle `0 | 81`.
+- **Tests:** `tests/t92.py` (51 controles). De testdatabank kent nu `auth.identities`.
+
 ## 1.92.0 — 2026-12-16 (databasescript 080, nieuw drive/Code.gs online zetten, pushen; daarna backup/installeer.sh op de Mac mini)
 
 **Nachtelijke back-up op de Mac mini** (continuïteitsplan fase 2: pakketten B, C, D, F en G).
