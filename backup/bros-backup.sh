@@ -7,7 +7,7 @@
 #   bash bros-backup.sh --niet-melden   niets naar het Planbord sturen (proefrun)
 # Werkt met de bash 3.2 van macOS. Geheimen komen uit de sleutelhanger (dienst BROS-backup), nooit uit bestanden of de opdrachtregel.
 set -uo pipefail
-VERSIE="1.94.0"
+VERSIE="1.94.1"
 HIER="$(cd "$(dirname "$0")" && pwd)"
 APP="${BROS_BACKUP_APP:-$HOME/Library/Application Support/BROS-backup}"
 CONF="$APP/config.env"

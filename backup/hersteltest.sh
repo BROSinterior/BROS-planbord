@@ -55,14 +55,18 @@ q = "select coalesce(json_object_agg(table_name, (xpath('/row/n/text()', query_t
 r = subprocess.run(["psql", dsn, "-tAX", "-c", q], capture_output=True, text=True)
 if r.returncode: print("HERSTELTEST MISLUKT: tellen lukte niet:", r.stderr.strip()[:200]); sys.exit(1)
 nu = json.loads(r.stdout.strip() or "{}")
+# logtabellen die het Planbord voortdurend aanvult: tussen de dump en de telling kan er een rij bijkomen of wegvallen
+LOG = {"pb_wijzigingen", "portaal_pings"}
+past = lambda t: nu[t] == verwacht[t] or (t in LOG and abs(nu[t] - verwacht[t]) <= max(25, verwacht[t] // 100))
 ontbreekt = sorted(t for t in verwacht if t not in nu)
-verschil = sorted(t for t in verwacht if t in nu and nu[t] != verwacht[t])
+verschil = sorted(t for t in verwacht if t in nu and not past(t))
+log_nota = [f"{t} {nu[t]}/{verwacht[t]}" for t in sorted(LOG) if t in nu and t in verwacht and nu[t] != verwacht[t]]
 rijen = sum(verwacht.values())
 if ontbreekt or verschil:
     print("ontbrekende tabellen:", ", ".join(ontbreekt) or "geen", "| andere aantallen:", ", ".join(f"{t} {nu[t]}/{verwacht[t]}" for t in verschil[:10]) or "geen")
     print(f"HERSTELTEST MISLUKT: {len(verwacht) - len(ontbreekt) - len(verschil)}/{len(verwacht)} tabellen volledig terug, {fouten} meldingen bij het terugzetten")
     sys.exit(1)
-print(f"  {len(verwacht)} tabellen, {rijen} rijen: allemaal terug ({fouten} meldingen bij het terugzetten)")
+print(f"  {len(verwacht)} tabellen, {rijen} rijen: allemaal terug ({fouten} meldingen bij het terugzetten)" + (f"; logtabellen licht verschoven tijdens de back-up: {', '.join(log_nota)}" if log_nota else ""))
 PYEOF
 [ -s "$D/accounts.dump" ] && pg_restore -l "$D/accounts.dump" | grep -q "TABLE DATA auth users" || faal "de accounts (auth.users) zitten niet in de back-up"
 

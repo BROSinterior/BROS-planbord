@@ -37,7 +37,7 @@ Het resultaat komt in het Planbord (**Instellingen › Back-up (Mac mini)**). Be
 
 ## 3. Supabase voorbereiden
 
-1. **Databasescripts 080 en 081** uitvoeren (zoals altijd: `bash deploy/online-zetten.sh`, of plakken in de SQL Editor). Controle van 081: `0 | 81`. Staat er bij het eerste getal iets anders dan 0, voer dan `select * from public.backup_controle();` uit en bezorg het resultaat. (Na enkel 080 kan het middelste getal hoger dan 0 zijn door interne hulptabellen van Supabase; 081 laat die buiten de controle.)
+1. **Databasescripts 080, 081 en 082** uitvoeren (zoals altijd: `bash deploy/online-zetten.sh`, of plakken in de SQL Editor). Controle van 082: `true | true | 82`. Geeft het eerste getal `false`, voer dan in de SQL Editor `grant pg_read_all_data to bros_backup;` uit. Staat er bij het eerste getal iets anders dan 0, voer dan `select * from public.backup_controle();` uit en bezorg het resultaat. (Na enkel 080 kan het middelste getal hoger dan 0 zijn door interne hulptabellen van Supabase; 081 laat die buiten de controle.)
 2. **S3-toegang voor Storage:** Supabase › Storage › Settings › *S3 Connection*: zet het S3-protocol aan en maak een *access key* (naam `bros-backup-macmini`). Hou het venster open: het installatiescript vraagt de twee waarden. Deze sleutel geeft volledige toegang tot Storage; hij komt enkel in de sleutelhanger van de Mac mini en het script gebruikt hem alleen om te lezen. Intrekken kan altijd op dezelfde plek.
 3. **Session pooler:** Supabase › Connect › *Session pooler*: noteer de host (iets als `aws-0-eu-central-1.pooler.supabase.com`).
 
@@ -80,6 +80,7 @@ Het script doet zeven stappen en vraagt enkel wat nog ontbreekt:
 | ssd: back-upmap niet gevonden | SSD los of niet gekoppeld | SSD aansluiten; de volgende nacht loopt hij vanzelf. Meteen: `bash ~/Library/Application\ Support/BROS-backup/bros-backup.sh` |
 | ssd: bijna vol | minder dan 10 % vrij | Bewaarschema inkorten (`BEWAAR` in config.env) of een grotere SSD. Nooit zelf mappen in `restic/` wissen |
 | db: geen verbinding | internet weg, pooler-host gewijzigd, wachtwoord van bros_backup gewijzigd | Host nakijken in Supabase › Connect; wachtwoord opnieuw zetten: `security delete-generic-password -s BROS-backup -a db-wachtwoord` en `bash backup/installeer.sh` |
+| db: … permission denied for schema auth | de leesrol mag de accounts niet lezen | In de SQL Editor: `grant pg_read_all_data to bros_backup;` (script 082) |
 | db: onvolledig, NIET leesbaar: … | een nieuw databasescript maakte een tabel zonder leesregel voor de back-up | In de SQL Editor: `select public.backup_rechten();` |
 | opslag: rclone … AccessDenied | S3-sleutel ingetrokken of S3 uitgeschakeld | Nieuwe sleutel (§3.2), oude uit de sleutelhanger halen en `installeer.sh` opnieuw |
 | drive: … invalid_grant | Google trok de koppeling in (wachtwoord gewijzigd) | `bash backup/installeer.sh --drive` |
@@ -87,7 +88,7 @@ Het script doet zeven stappen en vraagt enkel wat nog ontbreekt:
 | gmail: … Invalid credentials | app-wachtwoord ingetrokken of Google-wachtwoord gewijzigd | nieuw app-wachtwoord en `bash backup/installeer.sh --gmail` |
 | gmail: … daglimiet bereikt | een ander programma (bv. Mail op een laptop) haalde die dag ook veel op | niets; de volgende nacht gaat hij verder |
 | restic: … wrong password | wachtwoord in de sleutelhanger klopt niet | Uit de kluis terugzetten: `security add-generic-password -U -s BROS-backup -a restic-wachtwoord -w` |
-| hersteltest: MISLUKT | de terugzetting gaf andere aantallen | Logboek bekijken en melden; de back-up zelf blijft bewaard |
+| hersteltest: MISLUKT | de terugzetting gaf andere aantallen | `bash ~/Library/Application\ Support/BROS-backup/hersteltest.sh` toont welke tabel; melden. Logtabellen (pb_wijzigingen) die tijdens de back-up een paar rijen verschuiven, tellen niet als fout. De back-up zelf blijft bewaard |
 | geen melding in het Planbord, wel een lokaal logboek | de login van de verwerker werkt niet | `python3 ~/Library/Application\ Support/BROS-verwerker/bros_verwerker.py controle` |
 | geen enkele melding sinds dagen | Mac mini uit, slaapstand of wacht op FileVault na een stroomonderbreking | Mac mini aanzetten en inloggen |
 

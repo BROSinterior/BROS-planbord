@@ -2,6 +2,17 @@
 
 De nieuwste versie staat bovenaan. (Vanaf 1.48 houdt `version.json` enkel de laatste versie bij; het Planbord vraagt dat bestand elke 5 minuten op.)
 
+## 1.94.1 — 2026-12-17 (databasescript 082, pushen; op de Mac mini: git pull en hersteltest.sh kopiëren)
+
+**Back-up: twee lessen uit de eerste installatie op de Mac mini.**
+- **Leesrecht op de accounts:** Supabase laat `postgres` geen rechten geven op het schema `auth`. De eerste back-up stopte daardoor met "permission denied for schema auth".
+  - Op 17/12 heb je in de SQL Editor `pg_read_all_data` aan de leesrol `bros_backup` toegekend. Dat is een ingebouwde PostgreSQL-rol die alles kan lezen en niets kan wijzigen.
+  - **Script `sql/082_backup_leesrecht.sql`** legt dit vast, zodat het na een herstel vanzelf terugkomt. Controle: `true | true | 82`.
+- **Hersteltest:** het wijzigingslogboek `pb_wijzigingen` kan tussen de dump en de telling een rij verschuiven (8151 tegenover 8152).
+  - Voor die logtabellen telt een klein verschil niet meer als fout; de test vermeldt het wel. Elke andere tabel moet exact kloppen.
+- De eerste volledige back-up van 17/12 was in orde: 90 tabellen, 857 bestanden (1,2 GB) en een noodoverzicht met 66 projecten.
+- **Tests:** `tests/t92.py` (67 controles).
+
 ## 1.94.0 — 2026-12-16 (pushen; geen databasescript; op de Mac mini: backup/installeer.sh --nood)
 
 **Noodoverzicht: het Planbord lezen zonder internet** (`backup/nood.py`, `backup/nood/index.html`).
