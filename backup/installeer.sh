@@ -54,8 +54,9 @@ gmail_koppelen() {
   local ADRES="${GMAIL_ADRES:-}"
   [ -n "$ADRES" ] || ADRES="$(vraag "Gmail-adres van het account (dat van de projectmappen):")"
   read -r -s -p "  Plak het app-wachtwoord (je ziet niets): " APW; echo
-  APW="$(printf '%s' "$APW" | tr -d '[:space:]')"
-  [ "${#APW}" -eq 16 ] || { echo "  Een app-wachtwoord heeft 16 letters (zonder spaties); dit heeft er ${#APW}. Niets bewaard."; APW=""; return 1; }
+  # Alleen de letters houden: kopiëren vanop de Google-pagina brengt soms harde spaties of onzichtbare tekens mee.
+  APW="$(printf '%s' "$APW" | LC_ALL=C tr 'A-Z' 'a-z' | LC_ALL=C tr -dc 'a-z')"
+  [ "${#APW}" -eq 16 ] || { echo "  Een app-wachtwoord heeft 16 letters (zonder spaties); na opkuis blijven er ${#APW} over. Typ de 16 letters anders over. Niets bewaard."; APW=""; return 1; }
   if printf '%s' "$APW" | python3 -c 'import imaplib,sys; m=imaplib.IMAP4_SSL("imap.gmail.com", timeout=30); m.login(sys.argv[1], sys.stdin.read()); m.logout()' "$ADRES" 2>/dev/null; then
     bewaar gmail-app-wachtwoord "$APW"; APW=""
     grep -q '^GMAIL_ADRES=' "$CONF" || printf 'GMAIL_ADRES="%s"\nGMAIL_BUDGET_MB="1000"\n' "$ADRES" >> "$CONF"
