@@ -2,6 +2,31 @@
 
 De nieuwste versie staat bovenaan. (Vanaf 1.48 houdt `version.json` enkel de laatste versie bij; het Planbord vraagt dat bestand elke 5 minuten op.)
 
+## 1.95.0 — 2026-12-23 (databasescript 083, nieuwe Code.gs, pushen)
+
+**Werkportaal: de werkdag van de arbeider.**
+- **Mijn dag** is het eerste tabblad van het werkportaal. Per dag geeft de arbeider in:
+  - uren per taak of project;
+  - **rijtijd** per project, die na goedkeuring in Uren komt als "Rijtijd …";
+  - **kilometers** met het traject;
+  - **uitgaven** met een foto en de betaalwijze.
+  Daarna klikt hij op **Dag afsluiten**. Dagen van de voorbije week die nog open staan, krijgen een melding en een teller.
+- **Betaalwijzen**: op rekening, overschrijving, bankkaart, kredietkaart, tankkaart, contant uit de kas (telkens van de vennootschap) en privé. Enkel privé komt bij Terug te betalen. "Op rekening" vermeldt in de mail aan de boekhouding dat de factuur nog volgt.
+- **Vennootschappen BROS en BIGr**: per arbeider kies je de vennootschap (Meer › Arbeiders). Zijn goedgekeurde uitgaven gaan naar de Yuki-inbox van die vennootschap. Vul de inbox van BIGr in bij Vennootschappen en agenda. Tot dan wachten BIGr-tickets, en ze vertrekken meteen zodra je de inbox bewaart.
+- **Google-agenda "BROS - uitvoeringen"**:
+  - De taken van de arbeiders komen er vanzelf in, met het werfadres: elk uur, en meteen na een wijziging in het Planbord.
+  - De arbeider krijgt leesrecht. Het Google-adres stel je per arbeider in; leeg = zijn login.
+  - Op werkdagen staat er om 17:30 een herinnering "Uren en uitgaven ingeven".
+- **Mail om 20 u** als de dag nog niet is afgesloten. Die komt één keer, en enkel op een werkdag waarop hij een taak, uren of uitgaven had.
+- **Planbord › Meer › Arbeiders**:
+  - dagstaten van de laatste 14 dagen;
+  - vennootschap en agenda-adres per arbeider;
+  - Yuki-inbox per vennootschap;
+  - de knop "Agenda nu bijwerken".
+  Bij de uren en tickets ter goedkeuring zie je rijtijd en betaalwijze.
+- **Installatie van de back-up**: `installeer.sh --gmail` aanvaardt een geplakt app-wachtwoord met harde spaties of onzichtbare tekens. Die wijziging werd al op 18/12 gepusht.
+- **Tests:** `tests/t95.py` (73 controles) en `tests/t95_gs.js` (35 controles).
+
 ## 1.94.1 — 2026-12-17 (databasescript 082, pushen; op de Mac mini: git pull en hersteltest.sh kopiëren)
 
 **Back-up: twee lessen uit de eerste installatie op de Mac mini.**

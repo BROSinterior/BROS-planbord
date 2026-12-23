@@ -4,6 +4,9 @@
    - Uren: per taak de geplande uren bevestigen of aanpassen en indienen; BROS keurt goed of stuurt terug.
    - Kastickets: foto, bedrag, project, privé of met de kaart van BROS betaald; na goedkeuring gaat het naar de boekhouding.
    - Projecten: info, planning, plannen, en de werfpunten en naservicepunten die aan jou toegewezen zijn.
+   - 1.95 (script 083) Mijn dag: per dag de uren (per taak of project), rijtijd, kilometers en uitgaven met foto en
+     betaalwijze (op rekening, overschrijving, bankkaart, kredietkaart, tankkaart, kas, privé), en "Dag afsluiten".
+     De herinnering (agenda 17:30, mail 20:00) stopt zodra de dag afgesloten is.
    Geen meetstaten, prijzen of facturatie. Alles komt uit de arb_*-views (enkel jouw projecten en taken).
    ===================================================================== */
 const cfg = window.PLANBORD_CONFIG || {};
@@ -20,7 +23,7 @@ const fmtDag = (s) => { if (!s) return ""; const d = new Date(String(s).slice(0,
 const leesGetal = (v) => { const t = String(v ?? "").trim().replace(/\s/g, "").replace(",", "."); if (!t) return null; const n = Number(t); return isNaN(n) ? NaN : n; };
 const URL_AUTH = (() => { const h = location.hash.startsWith("#") ? location.hash.slice(1) : ""; const p = new URLSearchParams(h.includes("=") ? h : location.search.slice(1));
   const err = p.get("error_description") || p.get("error_code") || p.get("error") || ""; if (err) history.replaceState(null, "", location.pathname); return { type: p.get("type") || "", error: err }; })();
-const S = { session: null, me: null, ready: false, loadError: null, setPassword: false, tab: "taken", project: null, data: null, urenVoor: null, bezig: false };
+const S = { session: null, me: null, ready: false, loadError: null, setPassword: false, tab: "dag", dag: null, project: null, data: null, urenVoor: null, bezig: false, v83: false };
 let loginNotice = URL_AUTH.error ? (/expired|invalid|otp/i.test(URL_AUTH.error) ? "Deze link is vervallen of al gebruikt. Log in met je wachtwoord, of vraag hieronder een nieuwe link aan." : "Er ging iets mis met de link: " + URL_AUTH.error) : "";
 function toast(msg, ms = 3500) { document.querySelectorAll(".toast").forEach(x => x.remove()); const t = document.createElement("div"); t.className = "toast"; t.textContent = msg; document.body.appendChild(t); setTimeout(() => t.remove(), ms); }
 
@@ -31,16 +34,17 @@ async function q(v, opt) {
   const { data, error } = await r.limit(5000); if (error) { if (opt) return []; throw new Error(v + ": " + error.message); } return data || [];
 }
 async function loadAll() {
-  const [me, projecten, contacten, taken, planning, plannen, werfpunten, nsPunten, nsTijdlijn, uren, tickets, fasen] = await Promise.all([
+  const [me, projecten, contacten, taken, planning, plannen, werfpunten, nsPunten, nsTijdlijn, uren, tickets, fasen, dagen] = await Promise.all([
     sb.from("profiles").select("id,name,email,role").eq("id", S.session.user.id).maybeSingle().then(r => r.data),
     q("arb_projecten"), q("arb_contacten", true), q("arb_taken"), q("arb_planning", true), q("arb_werfplannen", true), q("arb_werfpunten", true),
     q("arb_naservice_punten", true), q("arb_naservice_tijdlijn", true),
     sb.from("werk_uren").select("*").order("datum", { ascending: false }).limit(1000).then(r => r.data || []),
     sb.from("kastickets").select("*").order("created_at", { ascending: false }).limit(300).then(r => r.data || []),
     q("fasen", true),
+    sb.from("werk_dagen").select("*").order("datum", { ascending: false }).limit(120).then(r => r.error ? null : r.data || []),   // 1.95 (script 083)
   ]);
-  S.me = me;
-  S.data = { projecten: projecten.sort((a, b) => (b.nummer || "").localeCompare(a.nummer || "")), contacten, taken, planning, plannen, werfpunten, nsPunten, nsTijdlijn, uren, tickets, fasen };
+  S.me = me; S.v83 = dagen !== null; if (!S.v83 && S.tab === "dag") S.tab = "taken";
+  S.data = { projecten: projecten.sort((a, b) => (b.nummer || "").localeCompare(a.nummer || "")), contacten, taken, planning, plannen, werfpunten, nsPunten, nsTijdlijn, uren, tickets, fasen, dagen: dagen || [] };
   if (S.project && !projecten.some(p => p.id === S.project)) S.project = null;
 }
 const D = () => S.data;
@@ -52,6 +56,21 @@ const urenVanTaak = (tid) => D().uren.filter(u => u.taak_id === tid && u.status 
 const restUren = (t) => Math.max(0, Math.round(((Number(t.uren_gepland) || 0) - urenVanTaak(t.id).reduce((s, u) => s + Number(u.uren), 0)) * 4) / 4);
 const teDoenUren = () => D().taken.filter(t => t.status !== "done" && t.start && t.start <= vandaag() && !urenVanTaak(t.id).some(u => u.datum === vandaag()));
 const teruggestuurd = () => D().uren.filter(u => u.status === "teruggestuurd");
+/* 1.95 (script 083): betaalwijzen — telkens van de zaak (BROS of BIGr), behalve privé */
+const BETAALWIJZEN = [["op_rekening", "Op rekening", "de leverancier stuurt de factuur"], ["overschrijving", "Overschrijving", "door de zaak"], ["bankkaart", "Bankkaart", "van de zaak"], ["kredietkaart", "Kredietkaart", "van de zaak"],
+  ["tankkaart", "Tankkaart", ""], ["kas", "Contant uit de kas", "kasgeld van de zaak"], ["prive", "Privé", "eigen geld — je krijgt het terug"]];
+const BETAALWIJZEN_OUD = [["bros_kaart", "Met de kaart van BROS", ""], ["prive", "Zelf (privé)", "terugbetalen"]];   // databank nog zonder script 083
+const BETAALD_LABEL = { op_rekening: "Op rekening", overschrijving: "Overschrijving", bankkaart: "Bankkaart", kredietkaart: "Kredietkaart", tankkaart: "Tankkaart", kas: "Contant uit de kas", prive: "Privé betaald", bros_kaart: "Kaart BROS" };
+const dagRij = (d) => (D().dagen || []).find(x => x.datum === d);
+const formDatum = () => S.tab === "dag" && !S.project ? (S.dag || vandaag()) : null;
+const eersteProject = (d) => { const t = D().taken.find(x => x.start && x.start <= d && (x.eind || x.start) >= d); return t ? t.project_id : ""; };
+/** dagen van de voorbije week met iets ingegeven die nog niet afgesloten zijn */
+function openDagen() {
+  if (!S.v83) return []; const uit = [];
+  for (let i = 1; i <= 7; i++) { const d = plusDagen(vandaag(), -i); const wd = dagRij(d); if (wd && wd.afgesloten_op) continue;
+    if (D().uren.some(u => u.datum === d && u.status !== "teruggestuurd") || D().tickets.some(k => k.datum === d && k.status !== "afgekeurd")) uit.push(d); }
+  return uit;
+}
 
 /* ---------- weergave ---------- */
 function render() {
@@ -60,12 +79,13 @@ function render() {
   if (!S.ready) { $("#app").innerHTML = S.loadError ? `<div class="login"><div class="card"><h1>Even geen verbinding</h1><p>${esc(S.loadError)}</p><button class="btn primary" onclick="location.reload()">Opnieuw proberen</button></div></div>` : `<div class="loading">Je werkportaal wordt geladen…</div>`; return; }
   if (S.me && S.me.role !== "arbeider") { $("#app").innerHTML = `<div class="login"><div class="card"><div class="brand" style="margin-bottom:14px"><span class="mark">BROS</span><span class="name">Werkportaal</span></div><h1>Dit is het werkportaal</h1><p>Je bent ingelogd met een login die hier niet hoort (${esc(S.me.role)}).</p><p><a class="btn primary" href="../">Naar het Planbord</a> <button class="btn ghost" data-act="logout">Uitloggen</button></p></div></div>`; return; }
   const nTerug = teruggestuurd().length;
-  const tabs = [["taken", "Taken"], ["uren", "Uren" + (nTerug ? ` <span class="badge">${nTerug}</span>` : "")], ["tickets", "Kastickets"], ["projecten", "Projecten"]];
-  const body = S.project ? vProject(proj(S.project)) : ({ taken: vTaken, uren: vUren, tickets: vTickets, projecten: vProjecten })[S.tab]();
+  const nOpen = openDagen().length;
+  const tabs = (S.v83 ? [["dag", "Mijn dag" + (nOpen ? ` <span class="badge">${nOpen}</span>` : "")]] : []).concat([["taken", "Taken"], ["uren", "Uren" + (nTerug ? ` <span class="badge">${nTerug}</span>` : "")], ["tickets", S.v83 ? "Uitgaven" : "Kastickets"], ["projecten", "Projecten"]]);
+  const body = S.project ? vProject(proj(S.project)) : ({ dag: vDag, taken: vTaken, uren: vUren, tickets: vTickets, projecten: vProjecten })[S.tab]();
   $("#app").innerHTML = `<header class="top"><div class="top-in"><div class="brand"><span class="mark">BROS</span><span class="name">Werkportaal</span></div>
       <div class="who"><span>${esc(S.me?.name || "")}</span><button class="btn ghost sm" data-act="vernieuw" title="Vernieuwen">↻</button><button class="btn ghost sm" data-act="logout">Uitloggen</button></div></div>
     <nav class="tabs">${tabs.map(([k, l]) => `<button class="${S.tab === k && !S.project ? "on" : ""}" data-tab="${k}">${l}</button>`).join("")}</nav></header><main>${body}</main>`;
-  if (S.tab === "tickets" && !S.project) ticketFotos();
+  if ((S.tab === "tickets" || S.tab === "dag") && !S.project) ticketFotos();
 }
 function taakKaart(t, opties) {
   const p = proj(t.project_id); const laat = t.status !== "done" && t.eind && t.eind < vandaag(); const adr = adres(p);
@@ -84,35 +104,37 @@ function vTaken() {
   const open = ts.filter(t => t.status !== "done"); const v = vandaag(), week = plusDagen(v, 7);
   const grp = (titel, l) => l.length ? `<div class="ap-grp">${titel} · ${l.length}</div>${l.map(t => taakKaart(t)).join("")}` : "";
   const nTerug = teruggestuurd().length;
-  return `<h1 style="margin-bottom:4px">Dag ${esc((S.me?.name || "").split(" ")[0])}</h1><p class="muted" style="margin-top:0">Je taken, met het werfadres en de klant. Geef na het werk je uren in.</p>
+  return `<h1 style="margin-bottom:4px">Dag ${esc((S.me?.name || "").split(" ")[0])}</h1><p class="muted" style="margin-top:0">Je taken, met het werfadres en de klant. Geef na het werk je uren in${S.v83 ? ` bij <a href="#dag" data-tab="dag">Mijn dag</a>. Je planning staat ook in de Google-agenda "BROS - uitvoeringen"` : ""}.</p>
     ${nTerug ? `<div class="notice" style="border-color:var(--crit);background:var(--crit-soft)"><div><b>${nTerug === 1 ? "Eén urenregel kreeg" : nTerug + " urenregels kregen"} een opmerking van BROS</b><div class="muted" style="font-size:13px">Pas ze aan en dien ze opnieuw in.</div></div><button class="btn primary" data-tab="uren">Bekijken →</button></div>` : ""}
     ${open.length ? grp("Te laat", open.filter(t => t.eind && t.eind < v)) + grp("Vandaag", open.filter(t => !(t.eind && t.eind < v) && t.start && t.start <= v)) + grp("Komende week", open.filter(t => t.start && t.start > v && t.start <= week)) + grp("Later", open.filter(t => t.start && t.start > week)) + grp("Zonder datum", open.filter(t => !t.start))
       : `<div class="panel"><div class="empty"><b>Geen open taken</b>BROS zet je taken hier klaar, met de timing en de geplande uren.</div></div>`}
     ${ts.some(t => t.status === "done") ? `<details style="margin-top:18px"><summary class="muted" style="cursor:pointer">Afgewerkte taken (${ts.filter(t => t.status === "done").length})</summary>${ts.filter(t => t.status === "done").slice(-20).reverse().map(t => taakKaart(t, false)).join("")}</details>` : ""}`;
 }
-function urenForm(t, u) {
-  const standaardDatum = u ? u.datum : (t && t.eind && t.eind < vandaag() ? t.eind : vandaag());
+function urenForm(t, u, soort) {
+  const rij = soort === "rijtijd"; const dagVast = formDatum();
+  const standaardDatum = u ? u.datum : dagVast || (t && t.eind && t.eind < vandaag() ? t.eind : vandaag());
   const standaard = u ? u.uren : t ? (restUren(t) || "") : "";
-  const projOpts = D().projecten.map(p => `<option value="${esc(p.id)}" ${u && u.project_id === p.id ? "selected" : ""}>${esc(projNaam(p))}</option>`).join("");
-  return `<form class="ap-form" data-uren="${esc(t ? t.id : "")}" data-id="${esc(u ? u.id : "")}">
-    ${t ? "" : `<label class="breed">Project<select name="project" required><option value="">— kies —</option>${projOpts}</select></label>`}
+  const pid = u ? u.project_id : eersteProject(standaardDatum);
+  const projOpts = D().projecten.map(p => `<option value="${esc(p.id)}" ${pid === p.id ? "selected" : ""}>${esc(projNaam(p))}</option>`).join("");
+  return `<form class="ap-form" data-uren="${esc(t ? t.id : "")}" data-id="${esc(u ? u.id : "")}" data-soort="${rij ? "rijtijd" : "werk"}">
+    ${t ? "" : `<label class="breed">${rij ? "Rijtijd naar of voor het project" : "Project"}<select name="project" required><option value="">— kies —</option>${projOpts}</select></label>`}
     <label>Datum<input type="date" name="datum" value="${esc(standaardDatum)}" max="${vandaag()}" required></label>
-    <label>Uren${t ? ` <span class="muted" style="font-weight:400">(gepland ${nl(t.uren_gepland)} u)</span>` : ""}<input name="uren" inputmode="decimal" value="${esc(String(standaard).replace(".", ","))}" placeholder="bv. 7,5" required></label>
-    <label>Van (optioneel)<input type="time" name="van" value="${esc(u && u.tijd_van ? String(u.tijd_van).slice(0, 5) : "")}"></label>
-    <label>Tot (optioneel)<input type="time" name="tot" value="${esc(u && u.tijd_tot ? String(u.tijd_tot).slice(0, 5) : "")}"></label>
-    <label class="breed">Opmerking (optioneel)<input name="opmerking" value="${esc(u ? u.opmerking : "")}" placeholder="bv. extra tijd door aanpassing aan de kast"></label>
-    ${t ? `<label class="breed" style="flex-direction:row;align-items:center;gap:8px;font-weight:500"><input type="checkbox" name="klaar" ${u && u.taak_klaar ? "checked" : ""}> De taak is klaar</label>` : ""}
+    <label>${rij ? "Rijtijd (uren)" : "Uren"}${t ? ` <span class="muted" style="font-weight:400">(gepland ${nl(t.uren_gepland)} u)</span>` : ""}<input name="uren" inputmode="decimal" value="${esc(String(standaard).replace(".", ","))}" placeholder="${rij ? "bv. 0,75" : "bv. 7,5"}" required></label>
+    ${rij ? "" : `<label>Van (optioneel)<input type="time" name="van" value="${esc(u && u.tijd_van ? String(u.tijd_van).slice(0, 5) : "")}"></label>
+    <label>Tot (optioneel)<input type="time" name="tot" value="${esc(u && u.tijd_tot ? String(u.tijd_tot).slice(0, 5) : "")}"></label>`}
+    <label class="breed">Opmerking (optioneel)<input name="opmerking" value="${esc(u ? u.opmerking : "")}" placeholder="${rij ? "bv. depot → werf → Hubo → werf" : "bv. extra tijd door aanpassing aan de kast"}"></label>
+    ${t && !rij ? `<label class="breed" style="flex-direction:row;align-items:center;gap:8px;font-weight:500"><input type="checkbox" name="klaar" ${u && u.taak_klaar ? "checked" : ""}> De taak is klaar</label>` : ""}
     <div class="breed" style="display:flex;gap:8px"><button class="btn primary" type="submit">${u ? "Opnieuw indienen" : "Indienen"}</button><button class="btn ghost" type="button" data-act="uren-sluit">Annuleren</button></div><div class="msg breed"></div></form>`;
 }
 const UREN_ST = { ingediend: "Wacht op BROS", goedgekeurd: "Goedgekeurd", teruggestuurd: "Teruggestuurd" };
 function urenRij(u) {
   const t = D().taken.find(x => x.id === u.taak_id); const p = proj(u.project_id);
   return `<div class="ap-taak" style="border-left-color:${u.status === "goedgekeurd" ? "var(--ok)" : u.status === "teruggestuurd" ? "var(--crit)" : "var(--warn)"}">
-    <div style="display:flex;justify-content:space-between;gap:10px"><div><b>${esc(fmtDag(u.datum))}</b> · ${t ? esc(t.titel) : "Andere uren"}<div class="ap-meta">${esc(projNaam(p))}${u.tijd_van ? " · " + esc(String(u.tijd_van).slice(0, 5)) + "–" + esc(String(u.tijd_tot || "").slice(0, 5)) : ""}${u.opmerking ? " · " + esc(u.opmerking) : ""}</div></div>
+    <div style="display:flex;justify-content:space-between;gap:10px"><div><b>${esc(fmtDag(u.datum))}</b> · ${u.soort === "rijtijd" ? "Rijtijd" : t ? esc(t.titel) : "Andere uren"}<div class="ap-meta">${esc(projNaam(p))}${u.tijd_van ? " · " + esc(String(u.tijd_van).slice(0, 5)) + "–" + esc(String(u.tijd_tot || "").slice(0, 5)) : ""}${u.opmerking ? " · " + esc(u.opmerking) : ""}</div></div>
       <div style="text-align:right"><b class="ap-som">${nl(u.uren)} u</b><div><span class="ap-st ${u.status}">${UREN_ST[u.status]}</span></div></div></div>
     ${u.reden ? `<div style="margin-top:6px;font-size:13px;padding:6px 10px;border-radius:8px;background:var(--surface-2)"><b>BROS:</b> ${esc(u.reden)}</div>` : ""}
     ${u.status !== "goedgekeurd" ? `<div class="ap-rij"><button class="btn sm" data-act="uren-wijzig" data-id="${esc(u.id)}">Aanpassen</button><button class="btn sm ghost" data-act="uren-weg" data-id="${esc(u.id)}">Intrekken</button></div>` : ""}
-    ${S.urenWijzig === u.id ? urenForm(t || null, u) : ""}</div>`;
+    ${S.urenWijzig === u.id ? urenForm(u.soort === "rijtijd" ? null : t || null, u, u.soort) : ""}</div>`;
 }
 function vUren() {
   const l = D().uren; const terug = l.filter(u => u.status === "teruggestuurd"), wacht = l.filter(u => u.status === "ingediend"), ok = l.filter(u => u.status === "goedgekeurd");
@@ -129,29 +151,68 @@ function vUren() {
     ${!l.length && !teDoen.length ? `<div class="panel"><div class="empty"><b>Nog geen uren</b>Bij een taak klik je op "Uren ingeven".</div></div>` : ""}`;
 }
 const TICKET_ST = { ingediend: "Wacht op goedkeuring", goedgekeurd: "Goedgekeurd", afgekeurd: "Niet aanvaard" };
+function ticketForm(dagVast) {
+  const keuzes = S.v83 ? BETAALWIJZEN : BETAALWIJZEN_OUD; const pid = dagVast ? eersteProject(dagVast) : "";
+  return `<div class="panel" style="margin-bottom:14px"><div class="panel-head"><h2>${dagVast ? "Nieuwe uitgave · " + esc(fmtDag(dagVast)) : S.v83 ? "Nieuwe uitgave" : "Nieuw kasticket"}</h2></div><form id="ticketForm" class="panel-body ap-form" style="background:none;padding:0 18px 18px">
+      <label class="breed">Foto van het ticket of de bon<input type="file" name="foto" accept="image/*" capture="environment" multiple required></label>
+      ${dagVast ? `<input type="hidden" name="datum" value="${esc(dagVast)}">` : `<label>Datum<input type="date" name="datum" value="${vandaag()}" max="${vandaag()}" required></label>`}
+      <label>Bedrag incl. btw<input name="bedrag" inputmode="decimal" placeholder="bv. 23,45" required></label>
+      <label>Winkel<input name="winkel" placeholder="bv. Hubo, tankstation"></label>
+      <label>Project<select name="project"><option value="">— algemeen —</option>${D().projecten.map(p => `<option value="${esc(p.id)}" ${pid === p.id ? "selected" : ""}>${esc(projNaam(p))}</option>`).join("")}</select></label>
+      <div class="breed"><div style="font-size:12px;font-weight:600;color:var(--ink-2);margin-bottom:4px">Hoe betaalde je?</div><div class="ap-keuze">${keuzes.map(([v, l, uitleg], i) => `<label title="${esc(uitleg)}"><input type="radio" name="betaald" value="${v}" ${i === 0 ? "required" : ""}> ${esc(l)}${uitleg ? ` <span class="muted" style="font-weight:400">· ${esc(uitleg)}</span>` : ""}</label>`).join("")}</div></div>
+      <label class="breed">Wat kocht je? (optioneel)<input name="omschrijving" placeholder="bv. schroeven en silicone voor de badkamer, diesel"></label>
+      <div class="breed" style="display:flex;gap:8px"><button class="btn primary" type="submit">Versturen</button><button class="btn ghost" type="button" data-act="ticket-nieuw">Annuleren</button></div><div class="msg breed"></div></form></div>`;
+}
+function ticketKaart(k) {
+  return `<div class="ap-taak ap-ticket" style="border-left-color:${k.status === "goedgekeurd" ? "var(--ok)" : k.status === "afgekeurd" ? "var(--crit)" : "var(--warn)"}"><div style="display:flex;gap:12px;align-items:flex-start">
+        <img data-kt="${esc((k.fotos || [])[0]?.path || "")}" alt="">
+        <div style="flex:1;min-width:0"><div style="display:flex;justify-content:space-between;gap:8px"><b>${esc(k.winkel || "Kasticket")} · ${esc(fmt(k.datum))}</b><b class="ap-som">${eur(k.bedrag)}</b></div>
+          <div class="ap-meta">${esc(BETAALD_LABEL[k.betaald] || k.betaald)}${k.project_id && proj(k.project_id) ? " · " + esc(projNaam(proj(k.project_id))) : ""}${k.omschrijving ? " · " + esc(k.omschrijving) : ""}</div>
+          <div class="ap-rij" style="margin-top:4px"><span class="ap-st ${k.status}">${TICKET_ST[k.status]}</span>${k.status === "goedgekeurd" && k.betaald === "prive" ? `<span class="ap-st ${k.terugbetaald_op ? "goedgekeurd" : "ingediend"}">${k.terugbetaald_op ? "Terugbetaald " + esc(fmt(k.terugbetaald_op)) : "Terug te betalen"}</span>` : ""}
+            ${k.status === "ingediend" ? `<button class="btn sm ghost" data-act="ticket-weg" data-id="${esc(k.id)}">Intrekken</button>` : ""}</div>
+          ${k.reden ? `<div style="font-size:13px;margin-top:6px"><b>BROS:</b> ${esc(k.reden)}</div>` : ""}</div></div></div>`;
+}
 function vTickets() {
   const l = D().tickets;
   const terug = l.filter(k => k.status === "goedgekeurd" && k.betaald === "prive" && !k.terugbetaald_op).reduce((s, k) => s + Number(k.bedrag), 0);
-  return `<div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:flex-start"><div><h1 style="margin-bottom:4px">Kastickets</h1><p class="muted" style="margin-top:0">Kocht je werfmateriaal? Neem een foto van het ticket. Na goedkeuring gaat het naar de boekhouding.</p></div>
+  return `<div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:flex-start"><div><h1 style="margin-bottom:4px">${S.v83 ? "Uitgaven" : "Kastickets"}</h1><p class="muted" style="margin-top:0">Kocht of tankte je iets voor het werk? Neem een foto van het ticket en duid aan hoe je betaalde. Na goedkeuring gaat het naar de boekhouding.</p></div>
       ${S.ticketNieuw ? "" : `<button class="btn primary" data-act="ticket-nieuw">+ Ticket</button>`}</div>
     ${terug ? `<div class="notice"><div><b>Terug te krijgen: ${eur(terug)}</b><div class="muted" style="font-size:13px">Privé betaalde tickets die BROS goedkeurde en nog terugbetaalt.</div></div></div>` : ""}
-    ${S.ticketNieuw ? `<div class="panel" style="margin-bottom:14px"><div class="panel-head"><h2>Nieuw kasticket</h2></div><form id="ticketForm" class="panel-body ap-form" style="background:none;padding:0 18px 18px">
-      <label class="breed">Foto van het ticket<input type="file" name="foto" accept="image/*" capture="environment" multiple required></label>
-      <label>Datum<input type="date" name="datum" value="${vandaag()}" max="${vandaag()}" required></label>
-      <label>Bedrag incl. btw<input name="bedrag" inputmode="decimal" placeholder="bv. 23,45" required></label>
-      <label>Winkel<input name="winkel" placeholder="bv. Hubo"></label>
-      <label>Project<select name="project"><option value="">— algemeen —</option>${D().projecten.map(p => `<option value="${esc(p.id)}">${esc(projNaam(p))}</option>`).join("")}</select></label>
-      <div class="breed"><div style="font-size:12px;font-weight:600;color:var(--ink-2);margin-bottom:4px">Hoe betaalde je?</div><div class="ap-keuze"><label><input type="radio" name="betaald" value="bros_kaart" required> Met de kaart van BROS</label><label><input type="radio" name="betaald" value="prive"> Zelf (privé) — terugbetalen</label></div></div>
-      <label class="breed">Wat kocht je? (optioneel)<input name="omschrijving" placeholder="bv. schroeven en silicone voor de badkamer"></label>
-      <div class="breed" style="display:flex;gap:8px"><button class="btn primary" type="submit">Versturen</button><button class="btn ghost" type="button" data-act="ticket-nieuw">Annuleren</button></div><div class="msg breed"></div></form></div>` : ""}
-    ${l.length ? l.map(k => `<div class="ap-taak ap-ticket" style="border-left-color:${k.status === "goedgekeurd" ? "var(--ok)" : k.status === "afgekeurd" ? "var(--crit)" : "var(--warn)"}"><div style="display:flex;gap:12px;align-items:flex-start">
-        <img data-kt="${esc((k.fotos || [])[0]?.path || "")}" alt="">
-        <div style="flex:1;min-width:0"><div style="display:flex;justify-content:space-between;gap:8px"><b>${esc(k.winkel || "Kasticket")} · ${esc(fmt(k.datum))}</b><b class="ap-som">${eur(k.bedrag)}</b></div>
-          <div class="ap-meta">${k.betaald === "prive" ? "Privé betaald" : "Kaart BROS"}${k.project_id && proj(k.project_id) ? " · " + esc(projNaam(proj(k.project_id))) : ""}${k.omschrijving ? " · " + esc(k.omschrijving) : ""}</div>
-          <div class="ap-rij" style="margin-top:4px"><span class="ap-st ${k.status}">${TICKET_ST[k.status]}</span>${k.status === "goedgekeurd" && k.betaald === "prive" ? `<span class="ap-st ${k.terugbetaald_op ? "goedgekeurd" : "ingediend"}">${k.terugbetaald_op ? "Terugbetaald " + esc(fmt(k.terugbetaald_op)) : "Terug te betalen"}</span>` : ""}
-            ${k.status === "ingediend" ? `<button class="btn sm ghost" data-act="ticket-weg" data-id="${esc(k.id)}">Intrekken</button>` : ""}</div>
-          ${k.reden ? `<div style="font-size:13px;margin-top:6px"><b>BROS:</b> ${esc(k.reden)}</div>` : ""}</div></div></div>`).join("")
+    ${S.ticketNieuw ? ticketForm(null) : ""}
+    ${l.length ? l.map(ticketKaart).join("")
       : `<div class="panel"><div class="empty"><b>Nog geen tickets</b>Klik op "+ Ticket" en neem een foto.</div></div>`}`;
+}
+/* ---------- 1.95 (script 083): Mijn dag ---------- */
+function vDag() {
+  const d = S.dag || vandaag(); const wd = dagRij(d); const dicht = !!(wd && wd.afgesloten_op);
+  const uren = D().uren.filter(u => u.datum === d); const werk = uren.filter(u => u.soort !== "rijtijd"), rij = uren.filter(u => u.soort === "rijtijd");
+  const tickets = D().tickets.filter(k => k.datum === d); const tTel = tickets.filter(k => k.status !== "afgekeurd");
+  const taken = D().taken.filter(t => t.status !== "done" && t.start && t.start <= d && (t.eind || t.start) >= d && !urenVanTaak(t.id).some(u => u.datum === d));
+  const som = (l) => l.filter(u => u.status !== "teruggestuurd").reduce((s, u) => s + Number(u.uren), 0);
+  const open = openDagen().filter(x => x !== d); const isVandaag = d === vandaag();
+  const tijd = (ts) => new Date(ts).toLocaleTimeString("nl-BE", { hour: "2-digit", minute: "2-digit" });
+  return `<div style="display:flex;justify-content:space-between;align-items:flex-end;gap:10px;flex-wrap:wrap"><div><h1 style="margin-bottom:2px">${isVandaag ? "Mijn dag" : "Dag " + esc(fmtDag(d))}</h1><p class="muted" style="margin:0 0 6px">Geef na het werk je uren, rijtijd, kilometers en uitgaven in en sluit je dag af.</p></div>
+      <div class="ap-rij" style="margin:0 0 8px;align-items:center"><button class="btn sm" data-act="dag" data-d="${plusDagen(d, -1)}" aria-label="Vorige dag">‹</button><input type="date" id="dagKies" value="${esc(d)}" max="${vandaag()}" aria-label="Dag kiezen" style="padding:6px 8px;border:1px solid var(--line-2);border-radius:10px;font:inherit">${isVandaag ? "" : `<button class="btn sm" data-act="dag" data-d="${plusDagen(d, 1)}" aria-label="Volgende dag">›</button><button class="btn sm ghost" data-act="dag" data-d="${vandaag()}">Vandaag</button>`}</div></div>
+    ${open.length ? `<div class="notice"><div><b>Nog niet afgesloten:</b> ${open.map(x => `<button class="btn sm" data-act="dag" data-d="${x}" style="margin:2px 4px 2px 0">${esc(fmtDag(x))}</button>`).join("")}</div></div>` : ""}
+    ${dicht ? `<div class="notice" style="border-color:var(--ok);background:var(--ok-soft)"><div><b>✓ Dag afgesloten</b> om ${esc(tijd(wd.afgesloten_op))}<div class="muted" style="font-size:13px">${[wd.km != null ? nl(wd.km, 1) + " km" + (wd.traject ? " (" + esc(wd.traject) + ")" : "") : "", wd.opmerking ? esc(wd.opmerking) : ""].filter(Boolean).join(" · ") || "Bedankt!"}</div></div><button class="btn sm ghost" data-act="dag-heropen" data-d="${esc(d)}">Heropenen</button></div>` : ""}
+    <div class="ap-grp">Uren · ${nl(som(werk))} u</div>
+    ${taken.map(t => taakKaart(t)).join("")}
+    ${werk.map(urenRij).join("")}
+    ${S.urenVoor === "los" ? `<div class="panel"><div class="panel-body"><b>Uren zonder taak</b>${urenForm(null)}</div></div>` : `<div class="ap-rij"><button class="btn sm" data-act="uren-voor" data-id="los">+ Andere uren</button></div>`}
+    <div class="ap-grp">Rijtijd · ${nl(som(rij))} u</div>
+    ${rij.map(urenRij).join("")}
+    ${S.urenVoor === "rij" ? `<div class="panel"><div class="panel-body"><b>Rijtijd</b>${urenForm(null, null, "rijtijd")}</div></div>` : `<div class="ap-rij"><button class="btn sm" data-act="uren-voor" data-id="rij">+ Rijtijd</button></div>`}
+    <div class="ap-grp">Uitgaven · ${tTel.length}</div>
+    ${tickets.map(ticketKaart).join("")}
+    ${S.ticketNieuw ? ticketForm(d) : `<div class="ap-rij"><button class="btn sm" data-act="ticket-nieuw">+ Uitgave met foto</button></div>`}
+    ${dicht ? "" : `<div class="ap-grp">Dag afsluiten</div>
+    <form id="dagForm" class="ap-form" data-dag="${esc(d)}">
+      <label>Kilometers (optioneel)<input name="km" inputmode="decimal" value="${esc(wd && wd.km != null ? String(wd.km).replace(".", ",") : "")}" placeholder="bv. 42"></label>
+      <label>Traject (optioneel)<input name="traject" value="${esc(wd ? wd.traject : "")}" placeholder="bv. thuis → werf → Hubo → thuis"></label>
+      <label class="breed">Opmerking (optioneel)<input name="opmerking" value="${esc(wd ? wd.opmerking : "")}" placeholder="bv. verlof, ziek, of iets dat BROS moet weten"></label>
+      ${tTel.length ? "" : `<label class="breed" style="flex-direction:row;align-items:center;gap:8px;font-weight:500"><input type="checkbox" name="geen" ${wd && wd.geen_uitgaven ? "checked" : ""}> Ik had vandaag geen uitgaven</label>`}
+      <div class="breed ap-meta">Ingegeven: <b>${nl(som(werk))} u</b> werk · <b>${nl(som(rij))} u</b> rijtijd · <b>${tTel.length}</b> ${tTel.length === 1 ? "uitgave" : "uitgaven"}</div>
+      <div class="breed"><button class="btn primary" type="submit">Dag afsluiten</button></div><div class="msg breed"></div></form>`}`;
 }
 async function ticketFotos() {   // privé opslag: tijdelijke links voor de miniaturen
   const imgs = [...document.querySelectorAll("img[data-kt]")].filter(i => i.dataset.kt); if (!imgs.length) return;
@@ -223,7 +284,9 @@ document.addEventListener("click", async (e) => {
   const lbEl = e.target.closest && e.target.closest("[data-lb]"); if (lbEl) { const lb = $("#lb"); lb.innerHTML = `<img src="${esc(lbEl.dataset.lb)}" alt="">`; lb.classList.add("show"); return; }
   if (e.target.closest && e.target.closest("#lb")) { $("#lb").classList.remove("show"); return; }
   const el = e.target.closest && e.target.closest("[data-tab],[data-act]"); if (!el) return; const d = el.dataset;
-  if (d.tab) { S.tab = d.tab; S.project = null; S.urenVoor = null; S.urenWijzig = null; render(); window.scrollTo({ top: 0 }); return; }
+  if (d.tab) { if (el.tagName === "A") e.preventDefault(); S.tab = d.tab; S.project = null; S.urenVoor = null; S.urenWijzig = null; S.ticketNieuw = false; render(); window.scrollTo({ top: 0 }); return; }
+  if (d.act === "dag") { const x = d.d > vandaag() ? vandaag() : d.d; S.dag = x; S.tab = "dag"; S.project = null; S.urenVoor = null; S.urenWijzig = null; S.ticketNieuw = false; render(); return; }
+  if (d.act === "dag-heropen") { if (!confirm("Deze dag heropenen om iets aan te passen? Sluit hem daarna opnieuw af.")) return; const { error } = await sb.rpc("werkdag_heropenen", { p_datum: d.d }); if (error) return toast(error.message, 6000); toast("Heropend"); return herlaad(); }
   if (d.act === "logout") { sb.auth.signOut().then(() => location.reload()); return; }
   if (d.act === "vernieuw") { await herlaad(); toast("Bijgewerkt"); return; }
   if (d.act === "proj") { S.project = d.id; S.urenVoor = null; render(); window.scrollTo({ top: 0 }); return; }
@@ -235,17 +298,26 @@ document.addEventListener("click", async (e) => {
   if (d.act === "ticket-nieuw") { S.ticketNieuw = !S.ticketNieuw; render(); return; }
   if (d.act === "ticket-weg") { if (!confirm("Dit ticket intrekken?")) return; const { error } = await sb.rpc("kasticket_intrekken", { p_id: d.id }); if (error) return toast(error.message, 6000); toast("Ingetrokken"); return herlaad(); }
 });
+document.addEventListener("change", (e) => { if (e.target && e.target.id === "dagKies" && e.target.value) { S.dag = e.target.value > vandaag() ? vandaag() : e.target.value; S.urenVoor = null; S.ticketNieuw = false; render(); } });
 document.addEventListener("submit", async (e) => {
   const f = e.target; if (!S.ready) return; const m = f.querySelector(".msg"); const fout = (t) => { if (m) { m.className = "msg err breed"; m.textContent = t; } else toast(t, 6000); f.querySelectorAll("button").forEach(b => b.disabled = false); };
   if (f.dataset.uren !== undefined) {
     e.preventDefault(); const uren = leesGetal(f.uren.value);
     if (uren == null || isNaN(uren) || uren <= 0 || uren > 24) return fout("Vul het aantal uren in (bv. 7,5).");
-    if (f.van.value && f.tot.value && f.tot.value <= f.van.value) return fout("Het einduur ligt vóór het beginuur.");
+    if (f.van && f.tot && f.van.value && f.tot.value && f.tot.value <= f.van.value) return fout("Het einduur ligt vóór het beginuur.");
     f.querySelectorAll("button").forEach(b => b.disabled = true);
-    const { error } = await sb.rpc("werk_uren_indienen", { p_taak: f.dataset.uren || null, p_datum: f.datum.value, p_uren: uren, p_opmerking: f.opmerking.value.trim(), p_van: f.van.value || null, p_tot: f.tot.value || null,
-      p_project: f.project ? f.project.value || null : null, p_klaar: !!(f.klaar && f.klaar.checked), p_id: f.dataset.id || null });
+    const { error } = await sb.rpc("werk_uren_indienen", { p_taak: f.dataset.uren || null, p_datum: f.datum.value, p_uren: uren, p_opmerking: f.opmerking.value.trim(), p_van: f.van ? f.van.value || null : null, p_tot: f.tot ? f.tot.value || null : null,
+      p_project: f.project ? f.project.value || null : null, p_klaar: !!(f.klaar && f.klaar.checked), p_id: f.dataset.id || null, ...(S.v83 ? { p_soort: f.dataset.soort || "werk" } : {}) });
     if (error) return fout(error.message);
     S.urenVoor = null; S.urenWijzig = null; toast("Ingediend — BROS keurt je uren goed.", 4500); return herlaad();
+  }
+  if (f.id === "dagForm") {
+    e.preventDefault(); const km = leesGetal(f.km.value);
+    if (km !== null && (isNaN(km) || km < 0 || km > 2000)) return fout("Kilometers: een getal tussen 0 en 2000.");
+    f.querySelectorAll("button").forEach(b => b.disabled = true);
+    const { error } = await sb.rpc("werkdag_afsluiten", { p_datum: f.dataset.dag, p_km: km, p_traject: f.traject.value.trim(), p_opmerking: f.opmerking.value.trim(), p_geen_uitgaven: !!(f.geen && f.geen.checked) });
+    if (error) return fout(error.message);
+    toast("Dag afgesloten — bedankt!", 4000); return herlaad();
   }
   if (f.id === "ticketForm") {
     e.preventDefault(); const bedrag = leesGetal(f.bedrag.value); const files = [...(f.foto.files || [])].slice(0, 4);
@@ -284,7 +356,7 @@ document.addEventListener("submit", async (e) => {
 function renderLogin() {
   $("#app").innerHTML = `<div class="login"><div class="card">
     <div class="brand" style="margin-bottom:14px"><span class="mark">BROS</span><span class="name">Werkportaal</span></div>
-    <h1>Inloggen</h1><p>Je taken, uren en kastickets bij BROS.</p>
+    <h1>Inloggen</h1><p>Je taken, uren en uitgaven bij BROS.</p>
     <form id="loginForm"><div class="field"><label for="email">E-mailadres</label><input id="email" type="email" required autocomplete="username"></div>
     <div class="field"><label for="password">Wachtwoord</label><input id="password" type="password" required autocomplete="current-password"></div>
     <button class="btn primary" type="submit" id="loginBtn" style="width:100%;justify-content:center">Inloggen</button></form>

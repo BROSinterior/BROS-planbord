@@ -71,6 +71,7 @@ function doPost(e) {
     if (body.action === "invite") return json(portaalInvite(body));
     if (body.action === "arbeiderlogin") return json(arbeiderLogin(body));   // 1.80: login voor een arbeider (beheer)
     if (body.action === "kasticketmail") return json(kasticketMail(body));   // 1.80: goedgekeurd kasticket meteen naar Yuki (beheer)
+    if (body.action === "uitvoeringsync") return json(uitvoeringSyncActie(body));   // 1.95 (script 083): taken van arbeiders → agenda "BROS - uitvoeringen" (team)
     if (body.action === "share") return json(portaalShare(body));
     if (body.action === "notitiemail") return json(notitieMail(body));
     if (body.action === "commissiemail") return json(commissieMail(body));   // 1.91 (script 079): uitbetaling van een commissie → mail aan de partner
@@ -893,22 +894,211 @@ function kasticketsMailen(opt) {
   catch (e) { return { ok: true, naar: [], overgeslagen: "script 071 ontbreekt" }; }
   const profs = pbIn("/rest/v1/profiles?", "id", ks.map(k => k.user_id).concat(ks.map(k => k.beoordeeld_door)), "&select=id,name");
   const projs = pbIn("/rest/v1/projecten?", "id", ks.map(k => k.project_id), "&select=id,nummer,klant,naam");
-  const naar = yukiInbox(); const gemaild = [];
+  // 1.95 (script 083): naar de Yuki-inbox van de vennootschap van de arbeider (BROS: YUKI_INBOX; BIGr: in te vullen in het Planbord)
+  let vns = []; if (ks.length) { try { vns = pbAdmin("/rest/v1/vennootschappen?select=code,naam,yuki_inbox", "get") || []; } catch (e) { vns = []; } }
+  const vnVan = (code) => { const c = code || "bros"; return vns.find(v => v.code === c) || { code: c, naam: c === "bros" ? "BROS" : String(c).toUpperCase(), yuki_inbox: "" }; };
+  const gemaild = [], naarLijst = [], wacht = [];
   const eur = (n) => "€ " + Number(n || 0).toLocaleString("nl-BE", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   ks.forEach(k => { try {
+    const v = vnVan(k.vennootschap); const naar = String(v.yuki_inbox || "").trim() || (v.code === "bros" ? yukiInbox() : "");
+    if (!naar) { if (wacht.indexOf(v.naam) < 0) wacht.push(v.naam); return; }   // inbox van deze vennootschap nog niet ingevuld: blijft staan tot ze er is
     if (!eenmalig("kt:" + k.id, 600) || !mailRuimte(1)) return;
     const wie = (profs.find(x => x.id === k.user_id) || {}).name || "arbeider"; const ok = (profs.find(x => x.id === k.beoordeeld_door) || {}).name || "BROS";
     const p = projs.find(x => x.id === k.project_id); const proj = p ? [p.nummer, p.klant, p.naam && p.naam !== p.klant ? p.naam : ""].filter(Boolean).join(" · ") : "algemeen (geen project)";
-    const betaald = k.betaald === "prive" ? "Privé betaald door " + wie + " — terug te betalen aan " + wie : "Betaald met de kaart van BROS";
+    const betaald = k.betaald === "prive" ? "Privé betaald door " + wie + " — terug te betalen aan " + wie : String(KT_BETAALD[k.betaald] || k.betaald).replace("{zaak}", v.naam);
     const blobs = (k.fotos || []).map((f, i) => pbOpslag("kastickets", f.path).setName("kasticket-" + k.datum + (k.fotos.length > 1 ? "-" + (i + 1) : "") + ".jpg"));
     if (!blobs.length) throw new Error("geen foto");
-    const tekst = "Kasticket — aankoop werfmateriaal\n\nDatum: " + nsDatum(k.datum) + "\nWinkel: " + (k.winkel || "—") + "\nBedrag (incl. btw): " + eur(k.bedrag) + "\nProject: " + proj
+    const tekst = "Kasticket — aankoop werfmateriaal" + (v.code !== "bros" ? " (" + v.naam + ")" : "") + "\n\nDatum: " + nsDatum(k.datum) + "\nWinkel: " + (k.winkel || "—") + "\nBedrag (incl. btw): " + eur(k.bedrag) + "\nProject: " + proj
       + (k.omschrijving ? "\nOmschrijving: " + k.omschrijving : "") + "\n\n" + betaald + "\nIngediend door " + wie + ", goedgekeurd door " + ok + ".\n\nBROS Planbord";
-    GmailApp.sendEmail(naar, "Kasticket " + (k.winkel ? k.winkel + " " : "") + nsDatum(k.datum) + " · " + eur(k.bedrag) + (p && p.nummer ? " · project " + p.nummer : "") + (k.betaald === "prive" ? " · privé betaald" : " · kaart BROS"), tekst, { attachments: blobs, name: "BROS Planbord" });
+    GmailApp.sendEmail(naar, "Kasticket " + (k.winkel ? k.winkel + " " : "") + nsDatum(k.datum) + " · " + eur(k.bedrag) + (p && p.nummer ? " · project " + p.nummer : "") + " · " + (KT_KORT[k.betaald] || k.betaald) + (v.code !== "bros" ? " · " + v.naam : ""), tekst, { attachments: blobs, name: "BROS Planbord" });
     pbAdmin("/rest/v1/kastickets?id=eq." + k.id, "patch", { gemaild_op: new Date().toISOString(), gemaild_naar: naar });
-    gemaild.push(k.id);
+    gemaild.push(k.id); if (naarLijst.indexOf(naar) < 0) naarLijst.push(naar);
   } catch (e) { Logger.log("Kasticket " + k.id + ": " + e); } });
-  return { ok: true, naar: gemaild.length ? [naar] : [], aantal: gemaild.length };
+  if (wacht.length) Logger.log("Kastickets wachten op de Yuki-inbox van: " + wacht.join(", ") + " (Planbord › Meer › Arbeiders › Vennootschappen).");
+  return { ok: true, naar: naarLijst, aantal: gemaild.length, wacht: wacht };
+}
+/* 1.95 (script 083): betaalwijzen — {zaak} = de vennootschap van de arbeider (BROS of BIGr) */
+const KT_BETAALD = { op_rekening: "Op rekening bij de leverancier — de factuur volgt nog en wordt apart geboekt (dit ticket is het bewijs van de aankoop)", overschrijving: "Betaald met een overschrijving van {zaak}",
+  bankkaart: "Betaald met de bankkaart van {zaak}", kredietkaart: "Betaald met de kredietkaart van {zaak}", tankkaart: "Betaald met de tankkaart van {zaak}", kas: "Contant betaald uit de kas van {zaak}",
+  bros_kaart: "Betaald met de kaart van BROS" };
+const KT_KORT = { op_rekening: "op rekening", overschrijving: "overschrijving", bankkaart: "bankkaart", kredietkaart: "kredietkaart", tankkaart: "tankkaart", kas: "kas", prive: "privé betaald", bros_kaart: "kaart BROS" };
+/* =====================================================================
+   1.95 (script 083) — werkdag van de arbeider
+   - uitvoeringenAgenda: de taken van de arbeiders staan in de Google-agenda "BROS - uitvoeringen" (eigendom van het
+     scriptaccount, brosburo). Een taak met een uur (afspraak) als afspraak met dat uur, anders als dag(en). Elke actieve
+     arbeider krijgt leesrecht (agenda_email, anders zijn login). Op werkdagen staat om 17:30 "Uren en uitgaven ingeven".
+     Elk uur (onderhoudUur) en meteen na een wijziging aan een taak van een arbeider (actie "uitvoeringsync").
+     Wat in de agenda staat zonder merkteken (bv. zelf toegevoegd) blijft ongemoeid.
+   - werkdagHerinneringen: op werkdagen vanaf 20 u één mail aan de arbeider die zijn dag nog niet afsloot,
+     enkel als hij die dag een taak, uren of uitgaven had (geen mails op een vrije dag).
+   ===================================================================== */
+const UITV = { NAAM: "BROS - uitvoeringen", HER_VAN: "17:30", HER_TOT: "17:45", MAIL_UUR: 20, VERLEDEN: 14, VOORUIT: 200, MAX: 150,
+  KOL: "id,project_id,titel,notitie,start,eind,uren_gepland,status,assignee,afspraak_van,afspraak_tot,afspraak_adres,uitvoering_event_id,uitvoering_hash" };
+function uitvVandaag(nu) { return Utilities.formatDate(nu || new Date(), "Europe/Brussels", "yyyy-MM-dd"); }
+function uitvPlus(iso, n) { const d = new Date(Date.UTC(Number(iso.slice(0, 4)), Number(iso.slice(5, 7)) - 1, Number(iso.slice(8, 10)) + n)); return d.toISOString().slice(0, 10); }
+function uitvDatum(iso, uur) { return Utilities.parseDate(iso + " " + (uur || "12:00"), "Europe/Brussels", "yyyy-MM-dd HH:mm"); }
+function uitvHash(s) { let h = 5381; for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0; return (h >>> 0).toString(16) + "-" + s.length; }
+function uitvKalender(maak) {
+  const props = PropertiesService.getScriptProperties(); const id = props.getProperty("UITVOERING_AGENDA_ID"); let cal = null;
+  try {
+    if (id) cal = CalendarApp.getCalendarById(id);
+    if (!cal) cal = (CalendarApp.getOwnedCalendarsByName(UITV.NAAM) || [])[0] || null;
+    if (!cal && maak) cal = CalendarApp.createCalendar(UITV.NAAM, { timeZone: "Europe/Brussels", summary: "Taken van de arbeiders, automatisch vanuit het BROS Planbord. Wijzigen doe je in het Planbord." });
+  } catch (e) { throw agendaFout(e); }
+  if (cal && cal.getId() !== id) props.setProperty("UITVOERING_AGENDA_ID", cal.getId());
+  return cal;
+}
+function uitvSpec(t, p, arb) {
+  const voornaam = String((arb && arb.name) || "").trim().split(/\s+/)[0] || "Arbeider";
+  const adres = p ? [p.adres, [p.postcode, p.gemeente].filter(Boolean).join(" ")].map(x => String(x || "").trim()).filter(Boolean).join(", ") : "";
+  const eind = t.eind && t.eind >= t.start ? t.eind : t.start; const metUur = !!t.afspraak_van && eind === t.start;
+  return { titel: (t.status === "done" ? "✓ " : "") + voornaam + " · " + String(t.titel || "Taak").slice(0, 120) + (p && p.klant ? " — " + p.klant : ""),
+    plaats: String(t.afspraak_adres || "").trim() || adres,
+    besch: [p ? [p.nummer, p.klant, p.naam && p.naam !== p.klant ? p.naam : ""].filter(Boolean).join(" · ") : "", Number(t.uren_gepland) ? "Gepland: " + String(t.uren_gepland).replace(".", ",") + " u" : "",
+      t.notitie ? String(t.notitie).slice(0, 1500) : "", "Werkportaal: " + urlArbeider(), "(Automatisch vanuit het BROS Planbord — wijzig de taak in het Planbord, niet hier.)"].filter(Boolean).join("\n"),
+    start: t.start, eind: eind, van: metUur ? String(t.afspraak_van).slice(0, 5) : "", tot: metUur && t.afspraak_tot ? String(t.afspraak_tot).slice(0, 5) : "" };
+}
+function uitvZet(cal, ev, s) {
+  const opt = { location: s.plaats, description: s.besch };
+  if (s.van) {
+    const b = uitvDatum(s.start, s.van); let e = s.tot ? uitvDatum(s.start, s.tot) : new Date(b.getTime() + 3600000); if (e <= b) e = new Date(b.getTime() + 3600000);
+    if (!ev) return cal.createEvent(s.titel, b, e, opt);
+    ev.setTime(b, e);
+  } else {
+    const b = uitvDatum(s.start), e = uitvDatum(uitvPlus(s.eind, 1));   // hele dag(en): het einde telt niet mee
+    if (!ev) return s.eind === s.start ? cal.createAllDayEvent(s.titel, b, opt) : cal.createAllDayEvent(s.titel, b, e, opt);
+    ev.setAllDayDates(b, e);
+  }
+  ev.setTitle(s.titel); ev.setLocation(s.plaats); ev.setDescription(s.besch); return ev;
+}
+function uitvAcl(cal, wat, email) {
+  const base = "https://www.googleapis.com/calendar/v3/calendars/" + encodeURIComponent(cal.getId()) + "/acl";
+  const opt = { headers: { Authorization: "Bearer " + ScriptApp.getOAuthToken() }, muteHttpExceptions: true }; let r;
+  if (wat === "weg") { opt.method = "delete"; r = UrlFetchApp.fetch(base + "/" + encodeURIComponent("user:" + email), opt); if (r.getResponseCode() === 404 || r.getResponseCode() === 410) return; }
+  else { opt.method = "post"; opt.contentType = "application/json"; opt.payload = JSON.stringify({ role: "reader", scope: { type: "user", value: email } }); r = UrlFetchApp.fetch(base + "?sendNotifications=true", opt); }
+  if (r.getResponseCode() >= 300) { const t = String(r.getContentText() || ""); throw new Error(/accessNotConfigured|has not been used|is disabled|SERVICE_DISABLED/i.test(t)
+    ? "zet in de scripteditor bij Services (+) de Google Calendar API aan" : "Google Agenda (" + r.getResponseCode() + "): " + t.slice(0, 160)); }
+}
+/** leesrecht voor elke actieve arbeider; wie niet meer actief is (of een ander adres kreeg), verliest het. Enkel wat het script zelf deelde. */
+function uitvDelen(cal, actief) {
+  const props = PropertiesService.getScriptProperties(); let vorig = {}; try { vorig = JSON.parse(props.getProperty("UITVOERING_GEDEELD") || "{}") || {}; } catch (e) { vorig = {}; }
+  const eigen = [String(cal.getId() || "").toLowerCase(), scriptAccount().toLowerCase()]; const nu = {}; const res = { gedeeld: [], ingetrokken: [], fouten: [] };
+  actief.forEach(a => { const m = String(a.agenda_email || a.email || "").trim().toLowerCase(); if (/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(m) && eigen.indexOf(m) < 0) nu[a.id] = m; });
+  const blijft = Object.keys(nu).map(k => nu[k]);
+  Object.keys(vorig).forEach(uid => { const m = vorig[uid]; if (nu[uid] === m || blijft.indexOf(m) >= 0) return;
+    try { uitvAcl(cal, "weg", m); res.ingetrokken.push(m); } catch (e) { res.fouten.push(m + ": " + e.message); nu["weg:" + uid] = m; } });   // mislukt: volgende keer opnieuw
+  Object.keys(nu).forEach(uid => { if (uid.indexOf("weg:") === 0 || vorig[uid] === nu[uid]) return;
+    try { uitvAcl(cal, "deel", nu[uid]); res.gedeeld.push(nu[uid]); } catch (e) { res.fouten.push(nu[uid] + ": " + e.message); delete nu[uid]; } });
+  props.setProperty("UITVOERING_GEDEELD", JSON.stringify(nu));
+  return res;
+}
+/** de dagelijkse herinnering (werkdagen 17:30) — één reeks, met merkteken */
+function uitvHerinnering(cal) {
+  const props = PropertiesService.getScriptProperties(); const id = props.getProperty("UITVOERING_HERINNERING_ID");
+  if (id) { try { const s = cal.getEventSeriesById(id); if (s && s.getTag("pbHerinnering")) return "bestaat"; } catch (e) { } }
+  const dag = uitvVandaag(); const W = CalendarApp.Weekday;
+  const s = cal.createEventSeries("Uren en uitgaven ingeven", uitvDatum(dag, UITV.HER_VAN), uitvDatum(dag, UITV.HER_TOT),
+    CalendarApp.newRecurrence().addWeeklyRule().onlyOnWeekdays([W.MONDAY, W.TUESDAY, W.WEDNESDAY, W.THURSDAY, W.FRIDAY]),
+    { description: "Open je werkportaal › Mijn dag: geef je uren, rijtijd, kilometers en uitgaven (met foto) in en klik op Dag afsluiten.\n" + urlArbeider() + "#dag" });
+  s.setTag("pbHerinnering", "1"); props.setProperty("UITVOERING_HERINNERING_ID", s.getId());
+  return "gemaakt";
+}
+function uitvoeringenAgenda(opt) {
+  opt = opt || {}; const res = { ok: true, agenda: "", gezet: 0, gewijzigd: 0, verwijderd: 0 };
+  let arbs; try { arbs = pbAdmin("/rest/v1/profiles?role=eq.arbeider&select=id,name,email,agenda_email,active", "get") || []; }
+  catch (e) { return { ok: true, overgeslagen: "script 083 ontbreekt" }; }
+  const actief = arbs.filter(a => a.active !== false); const vandaag = uitvVandaag(); const vanaf = uitvPlus(vandaag, -UITV.VERLEDEN);
+  let taken;
+  try {
+    taken = opt.id ? (pbAdmin("/rest/v1/taken?id=eq." + opt.id + "&select=" + UITV.KOL, "get") || [])
+      : pbIn("/rest/v1/taken?", "assignee", actief.map(a => a.id), "&start=not.is.null&or=(eind.gte." + vanaf + ",and(eind.is.null,start.gte." + vanaf + "))&select=" + UITV.KOL + "&limit=2000");
+  } catch (e) { return { ok: true, overgeslagen: "script 083 ontbreekt" }; }
+  const wil = (t) => !!t && !!t.start && actief.some(a => a.id === t.assignee) && (t.eind && t.eind >= t.start ? t.eind : t.start) >= vanaf;
+  const goed = taken.filter(wil);
+  const metEvent = opt.id ? taken.filter(t => t.uitvoering_event_id && !wil(t)) : (pbAdmin("/rest/v1/taken?uitvoering_event_id=not.is.null&select=" + UITV.KOL + "&limit=3000", "get") || []).filter(t => !goed.some(x => x.id === t.id));
+  const cal = uitvKalender(goed.length > 0 || (!opt.id && actief.length > 0));
+  if (!cal) return res;
+  res.agenda = cal.getName();
+  const evVan = (eid) => { if (!eid) return null; try { return cal.getEventById(eid); } catch (e) { return null; } };
+  // 1. taak verwijderd (actie met het agenda-item van vóór het verwijderen): enkel een item met het merkteken van die taak
+  if (opt.id && !taken.length && opt.event) { const ev = evVan(opt.event); if (ev && ev.getTag("pbTaak") === opt.id) { ev.deleteEvent(); res.verwijderd++; } return res; }
+  // 2. niet meer voor een (actieve) arbeider, geen datum meer of lang voorbij: weg uit de agenda
+  metEvent.forEach(t => { try { const ev = evVan(t.uitvoering_event_id); if (ev) { ev.deleteEvent(); res.verwijderd++; }
+    pbAdmin("/rest/v1/taken?id=eq." + t.id, "patch", { uitvoering_event_id: null, uitvoering_hash: null }); } catch (e) { Logger.log("Uitvoering weg " + t.id + ": " + e); } });
+  // 3. nieuw of gewijzigd
+  const projs = pbIn("/rest/v1/projecten?", "id", goed.map(t => t.project_id), "&select=id,nummer,klant,naam,adres,postcode,gemeente");
+  let n = 0;
+  goed.forEach(t => {
+    const s = uitvSpec(t, projs.find(p => p.id === t.project_id), actief.find(a => a.id === t.assignee)); const h = uitvHash(JSON.stringify(s));
+    if (t.uitvoering_event_id && t.uitvoering_hash === h) return;
+    if (++n > UITV.MAX) return;   // de rest bij de volgende ronde
+    try {
+      let ev = evVan(t.uitvoering_event_id); const nieuw = !ev;
+      try { ev = uitvZet(cal, ev, s); } catch (e) { if (nieuw) throw e; try { ev.deleteEvent(); } catch (x) { } ev = uitvZet(cal, null, s); }   // van een dag naar een uur (of omgekeerd): opnieuw
+      ev.setTag("pbTaak", t.id);
+      pbAdmin("/rest/v1/taken?id=eq." + t.id, "patch", { uitvoering_event_id: ev.getId(), uitvoering_hash: h });
+      if (nieuw) res.gezet++; else res.gewijzigd++;
+    } catch (e) { Logger.log("Uitvoering " + t.id + ": " + e); res.fout = String(agendaFout(e).message).slice(0, 300); }
+  });
+  if (opt.id) return res;
+  // 4. opruimen: items met het merkteken van een taak die er niet (meer) bij hoort — bv. een taak die verwijderd werd
+  try {
+    const ids = {}; goed.forEach(t => { ids[t.id] = 1; });
+    const nu = {}; (pbAdmin("/rest/v1/taken?uitvoering_event_id=not.is.null&select=id,uitvoering_event_id&limit=3000", "get") || []).forEach(t => { nu[t.uitvoering_event_id] = t.id; });
+    cal.getEvents(uitvDatum(vanaf, "00:00"), uitvDatum(uitvPlus(vandaag, UITV.VOORUIT), "23:59")).forEach(ev => {
+      const tag = ev.getTag("pbTaak"); if (!tag) return;
+      if (!ids[tag] || nu[ev.getId()] !== tag) { ev.deleteEvent(); res.verwijderd++; }
+    });
+  } catch (e) { Logger.log("Uitvoeringen opruimen: " + e); }
+  // 5. herinnering 17:30 en leesrecht voor de arbeiders (ook zonder actieve arbeiders: wie niet meer actief is, verliest het leesrecht)
+  if (actief.length) { try { res.herinnering = uitvHerinnering(cal); } catch (e) { Logger.log("Herinnering 17:30: " + e); res.fout = String(agendaFout(e).message).slice(0, 300); } }
+  try { const d = uitvDelen(cal, actief); res.gedeeld = d.gedeeld; res.ingetrokken = d.ingetrokken; if (d.fouten.length) res.deelfout = d.fouten.join(" · ").slice(0, 400); } catch (e) { res.deelfout = String(e.message || e).slice(0, 300); }
+  return res;
+}
+/** actie "uitvoeringsync" (team): meteen na een wijziging aan een taak van een arbeider, of alles (knop in Meer › Arbeiders) */
+function uitvoeringSyncActie(body) {
+  caller(body.token, false);
+  const id = body.id ? uuid(body.id) : "";
+  if (!quotum("uitv:" + (id || "alles"), id ? 40 : 20, 3600)) return { ok: false, error: "De agenda werd het voorbije uur al heel vaak bijgewerkt; het Drive-script doet het straks vanzelf." };
+  const lock = LockService.getUserLock(); if (!lock.tryLock(30000)) return { ok: false, error: "Het Drive-script is bezig; probeer het zo opnieuw." };
+  try { return uitvoeringenAgenda(id ? { id: id, event: String(body.event || "").slice(0, 300) } : {}); }
+  catch (e) { return { ok: false, error: agendaFout(e).message }; }
+  finally { lock.releaseLock(); }
+}
+function uitvoeringenAgendaUur() {   // vanuit onderhoud (elk uur): niet tegelijk met een actie
+  const lock = LockService.getUserLock(); if (!lock.tryLock(5000)) return;
+  try { const r = uitvoeringenAgenda({}); if (r.fout || r.deelfout) Logger.log("Agenda uitvoeringen: " + (r.fout || "") + " " + (r.deelfout || "")); } finally { lock.releaseLock(); }
+}
+function werkdagHerinneringen(nu) {
+  nu = nu || new Date(); const tz = "Europe/Brussels";
+  const uur = Number(Utilities.formatDate(nu, tz, "H")), wd = Number(Utilities.formatDate(nu, tz, "u"));   // u: 1 = maandag … 7 = zondag
+  if (uur < UITV.MAIL_UUR || uur >= 23 || wd > 5) return { ok: true, gemaild: [] };
+  const dag = Utilities.formatDate(nu, tz, "yyyy-MM-dd");
+  let arbs, dicht;
+  try { arbs = pbAdmin("/rest/v1/profiles?role=eq.arbeider&active=eq.true&select=id,name,email", "get") || [];
+    dicht = arbs.length ? (pbAdmin("/rest/v1/werk_dagen?datum=eq." + dag + "&afgesloten_op=not.is.null&select=user_id", "get") || []) : []; }
+  catch (e) { return { ok: true, overgeslagen: "script 083 ontbreekt" }; }
+  const open = arbs.filter(a => !dicht.some(d => d.user_id === a.id) && /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(String(a.email || "").trim()));
+  if (!open.length) return { ok: true, gemaild: [] };
+  const ids = open.map(a => a.id);
+  const uren = pbIn("/rest/v1/werk_uren?", "user_id", ids, "&datum=eq." + dag + "&status=neq.teruggestuurd&select=user_id,uren,soort");
+  const tickets = pbIn("/rest/v1/kastickets?", "user_id", ids, "&datum=eq." + dag + "&status=neq.afgekeurd&select=user_id,bedrag");
+  const taken = pbIn("/rest/v1/taken?", "assignee", ids, "&start=lte." + dag + "&or=(eind.gte." + dag + ",and(eind.is.null,start.eq." + dag + "))&select=assignee,titel");
+  const url = urlArbeider() + "#dag"; const gemaild = []; const nl = (x) => String(Math.round(x * 100) / 100).replace(".", ",");
+  open.forEach(a => { try {
+    const u = uren.filter(x => x.user_id === a.id), k = tickets.filter(x => x.user_id === a.id), t = taken.filter(x => x.assignee === a.id);
+    if (!u.length && !k.length && !t.length) return;   // vrije dag: geen mail
+    if (!mailRuimte(1) || !eenmalig("werkdag:" + a.id + ":" + dag, 21600)) return;
+    const werk = u.filter(x => x.soort !== "rijtijd").reduce((s, x) => s + Number(x.uren), 0), rij = u.filter(x => x.soort === "rijtijd").reduce((s, x) => s + Number(x.uren), 0);
+    const voornaam = String(a.name || "").trim().split(/\s+/)[0] || "";
+    const stand = (u.length ? nl(werk) + " u werk" + (rij ? " en " + nl(rij) + " u rijtijd" : "") : "nog geen uren") + ", " + (k.length ? k.length + (k.length === 1 ? " uitgave" : " uitgaven") : "geen uitgaven");
+    const tekst = "Dag " + voornaam + ",\n\nJe werkdag van vandaag (" + nsDatum(dag) + ") is nog niet afgesloten in het werkportaal.\nIngegeven: " + stand + ".\n\nOpen Mijn dag, vul aan wat ontbreekt (uren, rijtijd, kilometers, uitgaven met foto) en klik op Dag afsluiten:\n" + url + "\n\nBROS";
+    const html = "<div style=\"font-family:Helvetica,Arial,sans-serif;font-size:15px;line-height:1.5;color:#1B1E1C\"><p>Dag " + H(voornaam) + ",</p><p>Je werkdag van vandaag (" + H(nsDatum(dag)) + ") is nog <b>niet afgesloten</b> in het werkportaal.<br>Ingegeven: " + H(stand) + ".</p>"
+      + "<p>Vul aan wat ontbreekt (uren, rijtijd, kilometers, uitgaven met foto) en klik op <b>Dag afsluiten</b>.</p><p style=\"margin:24px 0\"><a href=\"" + url + "\" style=\"background:#1B1E1C;color:#fff;text-decoration:none;padding:12px 20px;border-radius:8px;font-weight:600;display:inline-block\">Mijn dag openen</a></p><p>BROS</p></div>";
+    portaalMail(String(a.email).trim(), "Je werkdag van " + nsDatum(dag) + " is nog niet afgesloten", tekst, html);
+    gemaild.push(String(a.email).trim());
+  } catch (e) { Logger.log("Werkdag herinnering " + a.id + ": " + e); } });
+  return { ok: true, gemaild: gemaild };
 }
 /* =====================================================================
    Naservice (script 069, v1.77)
@@ -2261,15 +2451,17 @@ const BACKUP_TABELLEN = ["profiles", "tarieven", "fasen", "standaardtaken", "pro
   "taak_voorstellen", "assistent_gesprekken", "assistent_berichten", "prijsaanvragen", "prijsaanvraag_regels", "prijsvragen", "prijsvraag_gunningen", "tekenplannen", "plan_objecten", "plan_versies", "plan_symbolen",
   "aannemer_meetstaten", "aannemer_meetstaat_posten", "keuzes", "keuze_opties", "meerwerk_aanvragen", "werf_fotos", "werf_updates", "woningdossier",
   "aannemer_facturen", "aannemer_hulp", "betaalherinneringen", "fin_plan", "fin_vaste_kosten", "fin_instellingen",
-  "vergaderingen", "verwerkingen", "vergadering_uitvoer", "vergadering_punten", "vergadering_feedback", "verwerker_status", "ms_raming", "document_aannemers", "goedkeuring_aannemers", "naservice_punten", "naservice_gebeurtenissen", "project_arbeiders", "werk_uren", "kastickets", "opleveringen", "oplevering_documenten", "oplevering_log", "vordering_betalingen", "klant_tevredenheid"];   // 1.87 (script 076) · 1.86 (script 075) · 1.85 (script 074) · 1.49 (script 047), 1.50 (048), 1.52 (049), 1.54 (051), 1.55 (052), 1.56 (053)
-const BACKUP_OPTIONEEL = ["aannemer_facturen", "aannemer_hulp", "betaalherinneringen", "fin_plan", "fin_vaste_kosten", "fin_instellingen", "vergaderingen", "verwerkingen", "vergadering_uitvoer", "vergadering_punten", "vergadering_feedback", "verwerker_status", "ms_raming", "document_aannemers", "goedkeuring_aannemers", "naservice_punten", "naservice_gebeurtenissen", "project_arbeiders", "werk_uren", "kastickets", "opleveringen", "oplevering_documenten", "oplevering_log", "vordering_betalingen", "klant_tevredenheid"];   // bestaan pas na script 047/049: ontbreken is dan geen back-upfout
-const BACKUP_ORDE = { fasen: "nr", loten: "nr", tarieven: "user_id", instellingen: "key", klant_timing: "project_id,fase_nr", prijsvraag_gunningen: "prijsvraag_id,post_id", meetstaat_prijzen: "post_id", plan_symbolen: "code", verwerker_status: "naam", document_aannemers: "document_id,contact_id" };
+  "vergaderingen", "verwerkingen", "vergadering_uitvoer", "vergadering_punten", "vergadering_feedback", "verwerker_status", "ms_raming", "document_aannemers", "goedkeuring_aannemers", "naservice_punten", "naservice_gebeurtenissen", "project_arbeiders", "werk_uren", "kastickets", "opleveringen", "oplevering_documenten", "oplevering_log", "vordering_betalingen", "klant_tevredenheid", "werk_dagen", "vennootschappen"];   // 1.95 (script 083) · 1.87 (script 076) · 1.86 (script 075) · 1.85 (script 074) · 1.49 (script 047), 1.50 (048), 1.52 (049), 1.54 (051), 1.55 (052), 1.56 (053)
+const BACKUP_OPTIONEEL = ["aannemer_facturen", "aannemer_hulp", "betaalherinneringen", "fin_plan", "fin_vaste_kosten", "fin_instellingen", "vergaderingen", "verwerkingen", "vergadering_uitvoer", "vergadering_punten", "vergadering_feedback", "verwerker_status", "ms_raming", "document_aannemers", "goedkeuring_aannemers", "naservice_punten", "naservice_gebeurtenissen", "project_arbeiders", "werk_uren", "kastickets", "opleveringen", "oplevering_documenten", "oplevering_log", "vordering_betalingen", "klant_tevredenheid", "werk_dagen", "vennootschappen"];   // bestaan pas na script 047/049: ontbreken is dan geen back-upfout
+const BACKUP_ORDE = { fasen: "nr", loten: "nr", tarieven: "user_id", instellingen: "key", klant_timing: "project_id,fase_nr", prijsvraag_gunningen: "prijsvraag_id,post_id", meetstaat_prijzen: "post_id", plan_symbolen: "code", verwerker_status: "naam", document_aannemers: "document_id,contact_id", werk_dagen: "user_id,datum", vennootschappen: "code" };
 function onderhoud(volledig) {
   const cache = CacheService.getScriptCache();
   if (!cache.get("hartslag")) { cache.put("hartslag", "1", 3000); try { hartslag(); } catch (e) { Logger.log("Hartslag: " + e); } try { triggersHerstellen(); } catch (e) { Logger.log("Triggers: " + e); } }
   if (!volledig) return;   // yukiSync/documentenDigest: enkel de hartslag (hun eigen werk heeft de tijd nodig); back-up en bewaking via onderhoudUur
   try { macminiBackupControle(); } catch (e) { Logger.log("Back-up Mac mini: " + e); }   // 1.92 (script 080): mail als de nachtelijke back-up niet in orde is
   try { opleveringHerinneringen(); } catch (e) { Logger.log("Oplevering herinneringen: " + e); }   // 1.85 (script 074): één herinnering per niet-bevestigd document
+  try { uitvoeringenAgendaUur(); } catch (e) { Logger.log("Agenda uitvoeringen: " + e); }   // 1.95 (script 083): taken van de arbeiders → agenda "BROS - uitvoeringen"
+  try { werkdagHerinneringen(); } catch (e) { Logger.log("Werkdag herinneringen: " + e); }   // 1.95 (script 083): 20 u — dag nog niet afgesloten
   const props = PropertiesService.getScriptProperties(); const nu = Date.now(), WEEK = 7 * 86400000;
   if (nu - Number(props.getProperty("BACKUP_LAATST") || 0) > WEEK) {
     try { const f = backup(); props.setProperty("BACKUP_LAATST", String(nu)); props.setProperty("BACKUP_GEMELD", ""); props.setProperty("BACKUP_FOUTEN", Object.keys(f).length ? JSON.stringify(f).slice(0, 800) : ""); return; }   // bewaking in een volgende run (elk een eigen 6-minutenvenster)

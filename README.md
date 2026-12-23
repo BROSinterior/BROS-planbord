@@ -34,8 +34,8 @@ Statische webapp (geen build-stap) op een Supabase-database.
 | `klant/` | het klantenportaal (index.html + portaal.js): alleen-lezen zicht van de bouwheer op zijn project |
 | `werf/` | de werfmodus voor op de smartphone (vaststellingen met foto's, werkt ook zonder bereik; installeerbaar als app) — ook voor aannemers, beperkt tot hun eigen punten |
 | `aannemer/` | het aannemersportaal (index.html + aannemer.js): werfpunten afwerken, plannen, verslagen, documenten, planning, prijsaanvragen, facturen, vragen aan BROS; `handleiding.json` = de handleiding (ook de bron van de hulp-assistent) |
-| `arbeider/` | het werkportaal voor arbeiders van BROS (index.html + arbeider.js, script 071): taken met werfadres en klant, uren indienen, kastickets, werfpunten en naservice — geen prijzen |
-| `arbeiders.js` | Planbord: Meer ▾ → Arbeiders (enkel beheer) — logins, projecten koppelen, uren en kastickets goedkeuren, terugbetalingen |
+| `arbeider/` | het werkportaal voor arbeiders van BROS (index.html + arbeider.js, script 071, 083): Mijn dag (uren, rijtijd, km, uitgaven, dag afsluiten), taken met werfadres en klant, werfpunten en naservice — geen prijzen |
+| `arbeiders.js` | Planbord: Meer ▾ → Arbeiders (enkel beheer) — logins, projecten koppelen, uren en uitgaven goedkeuren, terugbetalingen, dagstaten, vennootschap en agenda per arbeider |
 | `info-weergave.js` | gedeelde weergave van het tabblad Info: werfadres (Google Maps, route), bellen en mailen |
 | `af-beheer.js` | Planbord: facturen van aannemers opvolgen (Facturatie per project en tabblad Facturen › Aannemers, script 047) |
 | `fin-planning.js` | Planbord: Rapporten › Financiële planning — jaarplanning, businessplan, pdf en Excel voor de bank (script 049, enkel beheer; projecten in/uit: script 050) |
@@ -231,6 +231,24 @@ Activeren: Supabase → SQL Editor → `sql/052_marges_raming.sql` → Run (na 0
 - **Kastickets**: tabel `kastickets` met de foto in de privé opslag `kastickets/<arbeider>/…jpg`. Na goedkeuring (`kasticket_beoordeel`, enkel beheer) mailt het Drive-script de foto naar `YUKI_INBOX` (standaard bros@yukiworks.be). Dat gebeurt meteen (actie `kasticketmail`) en elk uur als vangnet. Privé betaalde tickets vink je af met `kasticket_terugbetaald`.
 - **Tabblad Info** (Planbord, aannemersportaal via de view `aan_klantinfo`, werkportaal): werfadres met Google Maps en route, bellen (`tel:`) en mailen (`mailto:`).
 - Activeren: `sql/071` uitvoeren (controle `3|8|1|71`), het nieuwe `drive/Code.gs` online zetten (nieuwe implementatie) en pushen. Voeg in Supabase → Authentication → URL Configuration → Redirect URLs ook `https://brosinterior.github.io/BROS-planbord/arbeider/` toe.
+
+## Werkdag van de arbeider, vennootschappen en agenda (script 083 + drive/Code.gs, v1.95)
+
+- **Mijn dag** (werkportaal, eerste tabblad): per dag de uren per taak of project, **rijtijd** (per project, `werk_uren.soort = 'rijtijd'`), **kilometers** met traject, de **uitgaven** met foto en betaalwijze, en **Dag afsluiten** (`werkdag_afsluiten`, tabel `werk_dagen`). Afsluiten kan enkel met uren (of een reden zoals verlof) en met uitgaven (of het vinkje "geen uitgaven"). Heropenen kan (`werkdag_heropenen`).
+- **Betaalwijzen** van een uitgave: op rekening, overschrijving, bankkaart, kredietkaart, tankkaart, contant uit de kas (telkens van de vennootschap) en privé. Enkel privé komt bij Terug te betalen. Oude tickets met "kaart BROS" blijven geldig.
+- **Vennootschappen** (tabel `vennootschappen`: BROS en BIGr): elke arbeider valt onder één vennootschap (`profiles.vennootschap`, enkel beheer). Bij het indienen krijgt het ticket die vennootschap mee. Het Drive-script mailt een goedgekeurd ticket naar de Yuki-inbox van die vennootschap. BROS zonder inbox gebruikt `YUKI_INBOX`. Voor BIGr wacht het ticket tot de inbox ingevuld is (Meer ▾ › Arbeiders › Vennootschappen en agenda).
+- **Agenda "BROS - uitvoeringen"** (Google-agenda van het scriptaccount): de taken van actieve arbeiders, met het werfadres. Een taak met een uur komt als afspraak, anders als dag(en).
+  - Het Drive-script werkt de agenda elk uur bij (`onderhoudUur`). Het Planbord roept na een wijziging aan zo'n taak meteen de actie `uitvoeringsync` op (`arbNaTaak` in arbeiders.js).
+  - Items dragen het merkteken `pbTaak`; wat zonder merkteken in de agenda staat, blijft ongemoeid.
+  - Elke actieve arbeider krijgt leesrecht op `profiles.agenda_email` (leeg = zijn login). Wie niet meer actief is, verliest het. Dat delen gebeurt via de Calendar-API: zet in de scripteditor bij Services de Google Calendar API aan.
+  - Op werkdagen staat er om 17:30 "Uren en uitgaven ingeven". De arbeider zet zelf één keer de meldingen voor die agenda aan op zijn gsm.
+- **Mail om 20 u** (`werkdagHerinneringen`, elk uur via `onderhoudUur`): op werkdagen één keer naar de arbeider die zijn dag nog niet afsloot, maar alleen als hij die dag een taak, uren of uitgaven had.
+- **Planbord › Meer › Arbeiders**:
+  - dagstaten van de laatste 14 dagen (werk, rijtijd, km, uitgaven, afgesloten);
+  - per arbeider de vennootschap en het Google-adres voor de agenda;
+  - de Yuki-inbox per vennootschap;
+  - de knop "Agenda nu bijwerken".
+- Activeren: `sql/083` uitvoeren (controle `2|2|8|83`), het nieuwe `drive/Code.gs` online zetten (nieuwe versie) en pushen. Tests: `tests/t95.py`, `tests/t95_gs.js`.
 
 ## Naservice (script 069 + drive/Code.gs, v1.77)
 
