@@ -2,6 +2,29 @@
 
 De nieuwste versie staat bovenaan. (Vanaf 1.48 houdt `version.json` enkel de laatste versie bij; het Planbord vraagt dat bestand elke 5 minuten op.)
 
+## 1.98.0 — 2026-12-30 (databasescript 086, nieuwe Code.gs, pushen) — uitvoeringsplanning, stap 1 en 2
+
+**Nieuw scherm Meer › Uitvoering**, om de werkplanning na te kijken: algemeen en per persoon.
+- **Per werf**: per project en per dag wie er is. Arbeiders staan er met hun uren, of als "periode" zolang ze nog niet per dag ingepland zijn. Aannemers staan er met hun bevestiging: ✓ bevestigd, ? nog niet, ✕ kan niet.
+- **Per persoon**: per arbeider en per aannemer, en per dag op welke werf. Rood is een dag met meer dan 8 u, of inzet tijdens een afwezigheid.
+- **Controlelijst** voor vandaag en de komende 3 weken:
+  - arbeidertaken die nog per dag ingepland moeten worden;
+  - datums die de aannemer nog niet bevestigde, of waarvoor hij liet weten dat ze niet passen;
+  - taken met geplande uren zonder iemand;
+  - overbezette dagen;
+  - inzet tijdens een afwezigheid.
+- **Inzet per dag** (tabel `inzet`): klik op een arbeider bij een taak, vul de uren per dag in, of laat de geplande uren gelijk verdelen over de vrije werkdagen. De dagen komen ook in de agenda "BROS - uitvoeringen".
+- **Afwezigheden** (tabel `afwezigheden`):
+  - per persoon: verlof, ziek, opleiding;
+  - voor iedereen: feestdagen, bouwverlof, weerverlet.
+  De Belgische feestdagen 2026–2028 staan er al in.
+- **Aannemers bevestigen hun datum** in hun portaal: "Datum OK" of "Kan niet", met een reden. Verschuift de taak, dan vraagt het portaal opnieuw te bevestigen.
+- **Drive-script**:
+  - Een aannemer met onbevestigde datums in de komende 3 weken krijgt één gebundelde mail, één keer per datum.
+  - Een arbeider krijgt een mail als zijn planning van vandaag tot overmorgen wijzigt. Na 21 u gaat die mail pas de volgende ochtend weg.
+- **Op de gsm**: een lijst per dag in plaats van een rooster.
+- **Tests:** `tests/t98.py` (37 controles).
+
 ## 1.97.0 — 2026-12-30 (databasescript 085, nieuwe Code.gs, pushen)
 
 **Vragen en klachten meteen doorgeven aan een aannemer** (Voorstellen › Aan aannemer…).

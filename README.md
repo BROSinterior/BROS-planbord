@@ -36,6 +36,7 @@ Statische webapp (geen build-stap) op een Supabase-database.
 | `aannemer/` | het aannemersportaal (index.html + aannemer.js): werfpunten afwerken, plannen, verslagen, documenten, planning, prijsaanvragen, facturen, vragen aan BROS; `handleiding.json` = de handleiding (ook de bron van de hulp-assistent) |
 | `arbeider/` | het werkportaal voor arbeiders van BROS (index.html + arbeider.js, script 071, 083): Mijn dag (uren, rijtijd, km, uitgaven, dag afsluiten), taken met werfadres en klant, werfpunten en naservice — geen prijzen |
 | `arbeiders.js` | Planbord: Meer ▾ → Arbeiders (enkel beheer) — logins, projecten koppelen, uren en uitgaven goedkeuren, terugbetalingen, dagstaten, vennootschap en agenda per arbeider |
+| `uitvoering.js` | Planbord: Meer ▾ → Uitvoering — planning per werf en per persoon, controlelijst, inzet per dag, afwezigheden (script 086) |
 | `info-weergave.js` | gedeelde weergave van het tabblad Info: werfadres (Google Maps, route), bellen en mailen |
 | `af-beheer.js` | Planbord: facturen van aannemers opvolgen (Facturatie per project en tabblad Facturen › Aannemers, script 047) |
 | `fin-planning.js` | Planbord: Rapporten › Financiële planning — jaarplanning, businessplan, pdf en Excel voor de bank (script 049, enkel beheer; projecten in/uit: script 050) |
@@ -231,6 +232,23 @@ Activeren: Supabase → SQL Editor → `sql/052_marges_raming.sql` → Run (na 0
 - **Kastickets**: tabel `kastickets` met de foto in de privé opslag `kastickets/<arbeider>/…jpg`. Na goedkeuring (`kasticket_beoordeel`, enkel beheer) mailt het Drive-script de foto naar `YUKI_INBOX` (standaard bros@yukiworks.be). Dat gebeurt meteen (actie `kasticketmail`) en elk uur als vangnet. Privé betaalde tickets vink je af met `kasticket_terugbetaald`.
 - **Tabblad Info** (Planbord, aannemersportaal via de view `aan_klantinfo`, werkportaal): werfadres met Google Maps en route, bellen (`tel:`) en mailen (`mailto:`).
 - Activeren: `sql/071` uitvoeren (controle `3|8|1|71`), het nieuwe `drive/Code.gs` online zetten (nieuwe implementatie) en pushen. Voeg in Supabase → Authentication → URL Configuration → Redirect URLs ook `https://brosinterior.github.io/BROS-planbord/arbeider/` toe.
+
+## Uitvoeringsplanning (script 086 + uitvoering.js + drive/Code.gs, v1.98)
+
+- `inzet` (taak, persoon, dag, uren, uniek per taak/persoon/dag) is de planeenheid voor arbeiders. Een taak blijft een periode met een totaal aantal uren.
+- `afwezigheden` met `user_id` leeg = iedereen (feestdag, bouwverlof, weerverlet). `be_feestdagen(jaar)` berekent de Belgische feestdagen; 2026–2028 zijn al ingevuld.
+- `taken.aannemer_bevestiging` (`ok`/`nee`) met `aannemer_bevestigd_start/eind`: een bevestiging geldt enkel voor die datums. De aannemer bevestigt met `aannemer_taak_bevestig`; `aan_taken` toont start en bevestiging.
+- `uitvoering.js` bevat het scherm Meer › Uitvoering:
+  - weergaven per werf en per persoon;
+  - een controlelijst;
+  - het formulier voor inzet per dag;
+  - de afwezigheden;
+  - op de gsm een lijst per dag.
+- Drive-script:
+  - `aannemerPlanningMelden` (documentenDigest): één mail per aannemer per datum (`taken.aannemer_gemeld`).
+  - `planningWijzigingenMelden` (elk uur): vergelijkt per arbeider wat hij van vandaag tot overmorgen doet met de vorige ronde (scripteigenschap `PLAN_SNAP_<id>`). Bij een wijziging volgt één mail, tussen 7 en 21 u.
+  - De agenda "BROS - uitvoeringen" vermeldt de ingeplande dagen in de beschrijving.
+- Activeren: `sql/086` uitvoeren (controle `2|30|1|86`), het nieuwe `drive/Code.gs` online zetten en pushen.
 
 ## Vragen en klachten doorgeven aan een aannemer (script 085 + drive/Code.gs, v1.97)
 

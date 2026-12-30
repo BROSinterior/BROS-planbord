@@ -6,10 +6,10 @@
    - Uitleg in panelen (de grijze regels onder een titel) standaard ingeklapt achter een ⓘ; één klik toont ze, "altijd tonen" onthoudt dat.
    Geladen vóór app.js; app.js roept navMeer, gsmBalk, projGroepNav en uitlegInklappen aan (via typeof).
    ===================================================================== */
-const MEER_TABS = ["contacten", "notities", "voorstellen", "naservice", "arbeiders", "rapporten"];   // 1.77: naservice · 1.80: arbeiders (beheer)
+const MEER_TABS = ["contacten", "notities", "voorstellen", "naservice", "uitvoering", "arbeiders", "rapporten"];   // 1.98: uitvoering   // 1.77: naservice · 1.80: arbeiders (beheer)
 const NAV = { meerOpen: false };
 function navMeerItems() {
-  const l = [["contacten", "Contacten"], ["notities", "Notities"], ["voorstellen", "Voorstellen"], ["naservice", "Naservice"], ["arbeiders", "Arbeiders"], ["rapporten", "Rapporten"]].filter(([k]) => (k !== "naservice" || (typeof nsKlaar === "function" && nsKlaar())) && (k !== "arbeiders" || (typeof vArbeiders === "function" && isBeheer() && schemaV() >= 71)));
+  const l = [["contacten", "Contacten"], ["notities", "Notities"], ["voorstellen", "Voorstellen"], ["naservice", "Naservice"], ["uitvoering", "Uitvoering"], ["arbeiders", "Arbeiders"], ["rapporten", "Rapporten"]].filter(([k]) => (k !== "naservice" || (typeof nsKlaar === "function" && nsKlaar())) && (k !== "arbeiders" || (typeof vArbeiders === "function" && isBeheer() && schemaV() >= 71)) && (k !== "uitvoering" || (typeof vUitvoering === "function" && schemaV() >= 86)));
   const n = (k) => k === "voorstellen" && typeof voorstellenOpen === "function" ? voorstellenOpen().length : k === "naservice" && typeof nsTeller === "function" ? nsTeller() : k === "arbeiders" && typeof arbTeller === "function" ? arbTeller() : 0;
   return { l, n, tot: l.reduce((s, [k]) => s + n(k), 0) };
 }
