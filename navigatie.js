@@ -25,6 +25,7 @@ function navMenuHtml(gsm) {
 }
 /** vaste balk onderaan op een gsm */
 function gsmBalk() {
+  if (typeof hubGsm === "function") return hubGsm();   // 2.0: vijf vaste plekken (hubs.js)
   const k = (v, ic, t, cnt) => `<button type="button" data-nav="${v}" ${S.view === v ? 'aria-current="page"' : ""}><span class="gb-ic" aria-hidden="true">${ic}</span><span>${t}</span>${cnt ? `<span class="cnt" style="background:var(--crit);color:#fff">${cnt}</span>` : ""}</button>`;
   const meerN = navMeerItems().tot + (isBeheer() && typeof factTeDoen === "function" ? factTeDoen() : 0);
   const meerActief = MEER_TABS.includes(S.view) || S.view === "aankoop" || S.view === "planning" || (S.view === "taken" && typeof vMijnWerk === "function");
@@ -33,12 +34,13 @@ function gsmBalk() {
 }
 
 /* ---------- projectpagina: groepen ---------- */
-const PROJ_GROEPEN = [["werk", "Werk", ["intern", "taken", "info", "planning", "uren"]], ["ontwerp", "Ontwerp", ["ontwerp", "productie", "tekenen", "renders", "keuzes"]], ["geld", "Financieel", ["meetstaat", "facturatie"]], ["werf", "Werf", ["werf", "oplevering", "naservice", "vragen"]], ["dossier", "Dossier", ["dossier", "vergaderingen", "notities"]]];
-const projGroepVan = (k) => (PROJ_GROEPEN.find(g => g[2].includes(k)) || PROJ_GROEPEN[0])[0];
+const PROJ_GROEPEN = [["stand", "Stand van zaken", ["cockpit"]], ["werk", "Werk", ["intern", "taken", "info", "planning", "uren"]], ["ontwerp", "Ontwerp", ["ontwerp", "productie", "tekenen", "renders", "keuzes"]], ["geld", "Financieel", ["meetstaat", "facturatie"]], ["werf", "Werf", ["werf", "oplevering", "naservice", "vragen"]], ["dossier", "Dossier", ["dossier", "vergaderingen", "notities"]]];
+const projGroepVan = (k) => (PROJ_GROEPEN.find(g => g[2].includes(k)) || PROJ_GROEPEN.find(g => g[0] === "werk"))[0];
 /** tabs = [[sleutel, label met teller]] zoals app.js ze opbouwt → groepen + tabbladen van de actieve groep */
 function projGroepNav(tabs) {
   const bekend = new Set(PROJ_GROEPEN.flatMap(g => g[2]));
-  const per = PROJ_GROEPEN.map(([k, l, ks]) => ({ k, l, tabs: ks.map(x => tabs.find(t => t[0] === x)).filter(Boolean).concat(k === "dossier" ? tabs.filter(t => !bekend.has(t[0])) : []) })).filter(g => g.tabs.length);
+  let per = PROJ_GROEPEN.map(([k, l, ks]) => ({ k, l, tabs: ks.map(x => tabs.find(t => t[0] === x)).filter(Boolean).concat(k === "dossier" ? tabs.filter(t => !bekend.has(t[0])) : []) })).filter(g => g.tabs.length);
+  if (typeof cpVolgorde === "function") per = cpVolgorde(per);   // 2.0: groepen in de volgorde van de stand van het project (hubs.js)
   const actief = projGroepVan(S.ptab); NAV.laatste = NAV.laatste || {}; NAV.laatste[actief] = S.ptab;
   const teller = (g) => g.tabs.reduce((s, [, l]) => { const m = /class="cnt"[^>]*>(\d+)</.exec(l); return s + (m ? Number(m[1]) : 0); }, 0);
   const rood = (g) => g.tabs.some(([, l]) => /var\(--crit\)/.test(l));

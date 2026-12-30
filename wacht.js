@@ -10,6 +10,9 @@
      medewerkers: de projecten waarvan ze lead zijn).
    - Facturen (beheer): herinneringen ter goedkeuring en aannemersfacturen te behandelen.
    "Later" verbergt een melding 3 dagen; "Gezien" verbergt een melding tot ze verandert (alleen in deze browser).
+   2.0: heet nu "Te behandelen" (Vandaag). Erbij: naservice- en opleverpunten, reacties op het ontwerp, aannemer die
+   een datum niet kan; beheer ook arbeiders te keuren en de controlelijst van de uitvoering. Nieuwe groep "Wacht op
+   klant of aannemer" (te laat of lang open, uit de projectcockpit — hubs.js). tbTeller() = het getal in de hoofdbalk.
    Geladen vóór app.js; app.js roept vWachtOpJou en acctMenu aan (via typeof).
    ===================================================================== */
 const WJ = { open: {}, undo: null, bezig: false, toonVerborgen: false };
@@ -73,12 +76,37 @@ function wjExtern() {
   if (v35) Object.values(S.meerwerk_aanvragen || {}).filter(a => mag(a) && a.status === "ingediend").forEach(a => uit.push({ k: "mw:" + a.id, stempel: a.updated_at || a.created_at, ic: "＋", toon: "warn", titel: "Meerwerk aangevraagd: " + (a.titel || "zonder titel"), sub: wjProj(a.project_id) + (a.ruimte ? " · " + a.ruimte : ""), wanneer: a.created_at, pid: a.project_id, tab: "meetstaat" }));
   if (v35) Object.values(S.keuzes || {}).filter(k => mag(k) && (k.status === "gekozen" || (k.status === "open" && k.deadline && k.deadline < todayIso))).forEach(k => uit.push(k.status === "gekozen"
     ? { k: "kz:" + k.id, stempel: k.gekozen_op || k.updated_at, ic: "✓", toon: "accent", titel: "Keuze gemaakt — bevestigen: " + (k.onderwerp || ""), sub: wjProj(k.project_id) + (k.gekozen_naam ? " · door " + k.gekozen_naam : ""), wanneer: k.gekozen_op, pid: k.project_id, tab: "keuzes" }
-    : { k: "kzl:" + k.id, stempel: k.deadline, ic: "⏱", toon: "warn", titel: "Klant moet nog kiezen: " + (k.onderwerp || ""), sub: wjProj(k.project_id) + " · deadline " + fmt(k.deadline), wanneer: k.deadline, pid: k.project_id, tab: "keuzes" }));
+    : { aan: "klant", k: "kzl:" + k.id, stempel: k.deadline, ic: "⏱", toon: "warn", titel: "Klant moet nog kiezen: " + (k.onderwerp || ""), sub: wjProj(k.project_id) + " · deadline " + fmt(k.deadline), wanneer: k.deadline, pid: k.project_id, tab: "keuzes" }));
   Object.values(S.prijsaanvragen || {}).filter(a => mag(a) && a.status === "ingediend").forEach(a => uit.push({ k: "pa:" + a.id, stempel: a.ingediend_op || a.updated_at, ic: "€", toon: "accent", titel: "Prijs ontvangen van " + (wjContact(a.contact_id) || "aannemer") + (a.titel ? ": " + a.titel : ""), sub: wjProj(a.project_id), wanneer: a.ingediend_op || a.updated_at, pid: a.project_id, tab: "meetstaat" }));
   voorstellenOpen().filter(v => mag(v) || v.voorgestelde_user === S.me.id).forEach(v => uit.push({ k: "tv:" + v.id, stempel: v.created_at, ic: "?", toon: v.urgentie === "hoog" || v.onderwerp === "klacht" ? "crit" : "accent", titel: (v.onderwerp === "klacht" ? "Klacht: " : "Vraag van de klant: ") + (v.titel || ""), sub: wjProj(v.project_id) + (v.urgentie === "hoog" ? " · dringend" : ""), wanneer: v.created_at, pid: v.project_id, tab: "vragen" }));
   Object.values(S.goedkeuringen || {}).filter(g => mag(g) && (g.status === "akkoord" || g.status === "geweigerd") && g.beslist_op && wjDagen(g.beslist_op) <= 7).forEach(g => uit.push({ k: "gk:" + g.id, stempel: g.beslist_op, ic: g.status === "akkoord" ? "✓" : "✕", toon: g.status === "akkoord" ? "ok" : "crit", titel: g.soort === "overeenkomst" ? "Overeenkomst " + (g.status === "akkoord" ? "ondertekend" : "geweigerd") + (g.titel ? ": " + g.titel : "") : g.soort === "productie" ? "Productietekening goedgekeurd door de klant" + (g.titel ? ": " + g.titel : "") : (g.soort === "meerwerk" ? "Meerwerk " : "Offerte ") + (g.status === "akkoord" ? "goedgekeurd" : "geweigerd") + " door de klant" + (g.titel ? ": " + g.titel : ""), sub: wjProj(g.project_id) + (g.beslist_naam ? " · " + g.beslist_naam : ""), wanneer: g.beslist_op, pid: g.project_id, tab: g.soort === "overeenkomst" ? "dossier" : g.soort === "productie" ? "productie" : "meetstaat", info: true }));
-  if (typeof vgWachtItems === "function") vgWachtItems().forEach(it => uit.push(it));   // 1.54: verslagen te controleren, mislukte verwerkingen, verwerkingscomputer offline
+  if (typeof vgWachtItems === "function") vgWachtItems().forEach(it => uit.push(it));
+  // 2.0: wat verder nog op BROS wacht (zelfde bronnen als de projectcockpit)
+  Object.values(S.projecten).filter(p => !p.intern && wjMijnProject(p.id) && p.status !== "verloren").forEach(p => {
+    if (typeof nsKlaar === "function" && nsKlaar() && typeof nsTeller === "function") { const n = nsTeller(p.id); if (n) uit.push({ k: "ns:" + p.id, stempel: n, ic: "⚒", toon: "warn", titel: n === 1 ? "1 naservicepunt vraagt actie" : n + " naservicepunten vragen actie", sub: wjProj(p.id), pid: p.id, tab: "naservice" }); }
+    if (typeof opKlaar === "function" && opKlaar() && typeof opTeller === "function") { const n = opTeller(p.id); if (n) uit.push({ k: "op:" + p.id, stempel: n, ic: "⚑", toon: "accent", titel: n === 1 ? "1 opleverpunt of PV open" : n + " opleverpunten open", sub: wjProj(p.id), pid: p.id, tab: "oplevering" }); }
+    if (typeof oOpenFb === "function") { const f = oOpenFb(p.id); if (f.length) uit.push({ k: "of:" + p.id, stempel: f.length, ic: "✎", toon: "accent", titel: f.length === 1 ? "Reactie van de klant op het ontwerp" : f.length + " reacties van de klant op het ontwerp", sub: wjProj(p.id), pid: p.id, tab: "ontwerp" }); }
+    if (typeof uvBevestiging === "function") Object.values(S.taken).filter(t => t.project_id === p.id && t.status !== "done" && t.contact_id && t.start && t.start >= todayIso && uvBevestiging(t) === "nee").forEach(t => uit.push({ k: "uvn:" + t.id, stempel: t.aannemer_bevestigd_op || t.start, ic: "✕", toon: "crit", titel: "Aannemer kan niet: " + (t.titel || ""), sub: wjProj(p.id) + " · " + wjContact(t.contact_id) + (t.aannemer_reden ? " — " + t.aannemer_reden : "") + " · " + fmt(t.start), wanneer: t.aannemer_bevestigd_op, pid: p.id, tab: "taken" }));
+  });
+  if (isBeheer() && typeof arbTeller === "function") { const n = arbTeller(); if (n) uit.push({ k: "arb", stempel: n, ic: "◷", toon: "accent", titel: n === 1 ? "1 dag of uitgave van een arbeider te keuren" : n + " uren en uitgaven van arbeiders te keuren", sub: "Mensen › Arbeiders", nav: "arbeiders" }); }
+  if (isBeheer() && typeof uvControle === "function" && typeof uvKlaar === "function" && uvKlaar()) { const n = uvControle().filter(c => c.ernst === 0).length; if (n) uit.push({ k: "uvc", stempel: n, ic: "▤", toon: "warn", titel: n === 1 ? "1 probleem in de uitvoeringsplanning" : n + " problemen in de uitvoeringsplanning", sub: "Planning › Week — controlelijst", nav: "uitvoering" }); }   // 1.54: verslagen te controleren, mislukte verwerkingen, verwerkingscomputer offline
   return uit.sort((a, b) => ({ crit: 0, warn: 1, accent: 2, ok: 3 }[a.toon] - { crit: 0, warn: 1, accent: 2, ok: 3 }[b.toon]) || String(a.wanneer || "").localeCompare(String(b.wanneer || "")));
+}
+/* 2.0: wat bij een klant of aannemer ligt en te laat is (projectcockpit, hubs.js) — zodat je weet wie je moet aanspreken */
+function wjAnderen() {
+  if (typeof cpOpen !== "function") return [];
+  const uit = [];
+  Object.values(S.projecten).filter(p => !p.intern && wjMijnProject(p.id) && ["lopend", "offerte", "voorlopig", "on_hold"].includes(p.status)).forEach(p => {
+    const o = cpOpen(p);
+    ["klant", "aannemer"].forEach(k => o[k].filter(x => x.laat).forEach(x => uit.push({ aan: k, k: "az:" + p.id + ":" + (x.edit || x.tab) + ":" + x.txt, stempel: x.sub || "", ic: k === "klant" ? "⌂" : "⚒", toon: "warn",
+      titel: x.txt, sub: wjProj(p.id) + " · " + AANZET[k][0] + (x.sub ? " · " + x.sub : ""), pid: p.id, tab: x.edit ? "cockpit" : x.tab })));
+  });
+  return uit;
+}
+/** het getal bij Vandaag in de hoofdbalk: te laat + wat op BROS wacht + facturen + uren (niet: vandaag/morgen, wacht op anderen) */
+function tbTeller() {
+  if (!S.me) return 0;
+  try { const w = wjWeg(); return wjTaken().laat.length + wjExtern().filter(it => it.aan !== "klant" && !wjVerborgen(it, w)).length + wjFacturen().length + (typeof uwWachtItems === "function" ? uwWachtItems().length : 0); } catch (e) { return 0; }
 }
 function wjFacturen() {
   if (!isBeheer()) return [];
@@ -136,7 +164,8 @@ function wjGroep(id, titel, rijen, extraKop, voet, leeg) {
 function vWachtOpJou() {
   if (!S.me) return "";
   const { laat, nu } = wjTaken(); const w = wjWeg();
-  const allesExtern = wjExtern(), extern = allesExtern.filter(it => WJ.toonVerborgen || !wjVerborgen(it, w)); const fact = wjFacturen();
+  const allesExtern = wjExtern().filter(it => it.aan !== "klant"), extern = allesExtern.filter(it => WJ.toonVerborgen || !wjVerborgen(it, w)); const fact = wjFacturen();
+  const anderen0 = wjAnderen(); const anderen = anderen0.concat(wjExtern().filter(it => it.aan === "klant" && !anderen0.some(a => a.pid === it.pid && a.tab === it.tab))).filter(it => !wjVerborgen(it, w));   // 2.0
   const uwItems = typeof uwWachtItems === "function" ? uwWachtItems() : [];   // 1.69: afspraken nog als uren te bevestigen
   const verborgen = allesExtern.length - extern.length; const team = wjTeam();
   const verzetbaar = laat.filter(wjBulkOk); const ma = wjVolgendeMaandag();
@@ -148,9 +177,10 @@ function vWachtOpJou() {
     + wjGroep("nu", wjMorgen() !== addDays(todayIso, 1) ? "Vandaag tot " + ["zondag", "maandag", "dinsdag", "woensdag", "donderdag", "vrijdag", "zaterdag"][pd(wjMorgen()).getUTCDay()] : "Vandaag en morgen", nu.map(t => wjTaakRij(t)))
     + wjGroep("extern", "Van klanten en aannemers", extern.map(wjItemRij), "", verborgen && !WJ.toonVerborgen ? `<button class="wj-meer" data-wj-act="verborgen">${verborgen} verborgen — toon</button>` : WJ.toonVerborgen && verborgen ? `<button class="wj-meer" data-wj-act="verborgen">Verborgen weer verbergen</button>` : "")
     + wjGroep("fact", "Facturen", fact.map(wjItemRij))
+    + (anderen.length ? `<div class="wj-anderen">` + wjGroep("anderen", "Wacht op klant of aannemer (te laat)", anderen.map(wjItemRij)) + `</div>` : "")
     + wjGroep("uren", "Uren", uwItems.map(wjItemRij));
-  return `<div class="panel wj" id="wachtopjou"><div class="panel-head"><h3>Wacht op jou${totaal ? ` <span class="cnt" style="background:var(--crit);color:#fff">${totaal}</span>` : ""}</h3><span class="muted" style="font-size:12px">${totaal ? "alles wat een actie van jou vraagt, uit alle projecten" : ""}</span></div>
-    ${totaal ? `<div class="wj-grid">${groepen}</div>${team || laat.length || nu.length ? "" : `<div class="panel-body" style="padding-top:0">${wjVolgendeHtml()}</div>`}` : `<div class="wj-klaar"><span aria-hidden="true">✓</span><div><b>Alles bij.</b> ${team ? "Geen te late taken in het hele team" : "Niets te laat en niets voor vandaag of morgen"}, geen open vragen van klanten of aannemers.${undo ? " " + undo : ""}${team ? "" : wjVolgendeHtml()}${isBeheer() ? ` <button class="wj-meer" data-wj-act="team" data-v="${team ? "0" : "1"}">${team ? "Terug naar mijn taken" : "Bekijk het hele team"}</button>` : ""}${verborgen ? ` <button class="wj-meer" data-wj-act="verborgen">${verborgen} verborgen — toon</button>` : ""}</div></div>`}</div>`;
+  return `<div class="panel wj" id="wachtopjou"><div class="panel-head"><h3>${typeof hubNav === "function" ? "Te behandelen" : "Wacht op jou"}${totaal ? ` <span class="cnt" style="background:var(--crit);color:#fff">${totaal}</span>` : ""}</h3><span class="muted" style="font-size:12px">${totaal ? "alles wat een actie van jou vraagt, uit alle projecten" : ""}</span></div>
+    ${totaal || anderen.length ? `<div class="wj-grid">${groepen}</div>${team || laat.length || nu.length ? "" : `<div class="panel-body" style="padding-top:0">${wjVolgendeHtml()}</div>`}` : `<div class="wj-klaar"><span aria-hidden="true">✓</span><div><b>Alles bij.</b> ${team ? "Geen te late taken in het hele team" : "Niets te laat en niets voor vandaag of morgen"}, geen open vragen van klanten of aannemers.${undo ? " " + undo : ""}${team ? "" : wjVolgendeHtml()}${isBeheer() ? ` <button class="wj-meer" data-wj-act="team" data-v="${team ? "0" : "1"}">${team ? "Terug naar mijn taken" : "Bekijk het hele team"}</button>` : ""}${verborgen ? ` <button class="wj-meer" data-wj-act="verborgen">${verborgen} verborgen — toon</button>` : ""}</div></div>`}</div>`;
 }
 
 /* ---------- acties ---------- */
@@ -212,7 +242,7 @@ function acctMenu() {
   const item = (attr, ic, label, on) => `<button type="button" role="menuitem" ${attr} ${on ? 'aria-current="page"' : ""}><span class="acct-ic" aria-hidden="true">${ic}</span>${label}</button>`;
   const menu = S.acctOpen ? `<div class="acct-menu" role="menu" aria-label="Account">
       <div class="acct-kop"><b>${esc(S.me.name || "")}</b><small>${esc(S.me.email || "")}${S.me.role ? " · " + esc(S.me.role) : ""}</small></div>
-      ${item('data-nav="team"', "👥", "Team", S.view === "team")}${isBeheer() ? item('data-nav="instellingen"', "⚙︎", "Instellingen", S.view === "instellingen") : ""}${typeof tmReady === "function" && tmReady() ? item('data-act="tm-open"', "🧪", "Testmodus") : ""}
+      ${item('data-nav="team"', "👥", "Team", S.view === "team")}${typeof vFunctiekaart === "function" ? item('data-nav="functiekaart"', "🗺", "Functiekaart", S.view === "functiekaart") : ""}${isBeheer() ? item('data-nav="instellingen"', "⚙︎", "Instellingen", S.view === "instellingen") : ""}${typeof tmReady === "function" && tmReady() ? item('data-act="tm-open"', "🧪", "Testmodus") : ""}
       <hr>${item('data-act="change-password"', "🔑", "Wachtwoord wijzigen")}${item('data-act="logout"', "↩︎", "Uitloggen")}</div>` : "";
   return `<div class="acct"><button type="button" class="acct-knop${actief ? " on" : ""}" data-act="acct" aria-haspopup="menu" aria-expanded="${S.acctOpen ? "true" : "false"}" aria-label="Account: ${esc(S.me.name || "")} — team, instellingen, wachtwoord, uitloggen" title="Account, team en instellingen">${avatar(S.me.id)}<span class="acct-naam">${esc(S.me.name || "")}</span><span class="acct-pijl" aria-hidden="true">▾</span></button>${menu}</div>`;
 }

@@ -3,7 +3,7 @@
    Statische webapp op Supabase (login, live-synchronisatie, rechten)
    ===================================================================== */
 if (window.top !== window.self) { try { window.top.location.replace(window.location.href); } catch (e) { document.documentElement.innerHTML = ""; } }   // niet in een vreemd frame (clickjacking)
-const APP_VERSION = "1.99.0";
+const APP_VERSION = "2.0.0";
 const PROJ_STATUS = { offerte: "In offerte", lopend: "Lopend", on_hold: "On hold", voorlopig: "Voorlopig opgeleverd", afgerond: "Opgeleverd", verloren: "Verloren" };   // 1.87 (script 076): voorlopig opgeleverd; 'afgerond' = (definitief) opgeleverd
 /** 1.87: bij 'voorlopig' het label van het traject: restpunten of waarborgtermijn (tot wanneer) */
 const projTraject = (p) => { if (!p || p.status !== "voorlopig" || !p.voorlopig_opgeleverd_op) return ""; if (!p.restpunten_af_op) return "restpunten";
@@ -870,7 +870,7 @@ function render() {
   if (!S.ready) { app.innerHTML = `<div class="login"><div class="card"><h1>BROS Planbord</h1><p>Gegevens laden…</p></div></div>`; return; }
   if (!S.me) { app.innerHTML = `<div class="login"><div class="card"><h1>Nog geen profiel</h1><p>Je login werkt, maar er is nog geen medewerkersprofiel gekoppeld. Vraag de beheerder om je uit te nodigen, of herlaad de pagina.</p><button class="btn" data-act="logout">Uitloggen</button> <button class="btn primary" data-act="reload">Herladen</button></div></div>`; return; }
   if (schemaV() < SCHEMA_MIN) { app.innerHTML = `<div class="login"><div class="card"><h1>Databank bijwerken</h1><p>Deze versie van het Planbord heeft minstens databasescript ${String(SCHEMA_MIN).padStart(3, "0")} nodig (nu: ${schemaV() ? String(schemaV()).padStart(3, "0") : "onbekend"}). Voer de scripts in de map <code>sql/</code> uit in Supabase (SQL Editor), in volgorde, en herlaad.</p><button class="btn" data-act="logout">Uitloggen</button> <button class="btn primary" data-act="reload">Herladen</button></div></div>`; return; }   // 1.73
-  const views = { overzicht: vOverzicht, mijnwerk: (typeof vMijnWerk === "function" ? vMijnWerk : vOverzicht), projecten: vProjecten, taken: vTaken, planning: vPlanning, uren: vUren, contacten: vContacten, notities: vNotitiesAlle, voorstellen: vVoorstellen, aankoop: (typeof vFactuurTab === "function" ? vFactuurTab : typeof vAankoop === "function" ? vAankoop : vOverzicht), team: vTeam, rapporten: vRapporten, instellingen: vInstellingen, naservice: (typeof vNaserviceAlle === "function" ? vNaserviceAlle : vOverzicht), arbeiders: (typeof vArbeiders === "function" ? vArbeiders : vOverzicht), uitvoering: (typeof vUitvoering === "function" ? vUitvoering : vOverzicht) };   // 1.98: uitvoering (uitvoering.js)   // 1.80: arbeiders (arbeiders.js)   // 1.77: naservice   // 1.50: aankoop = tabblad Facturen (klanten + aannemers)
+  const views = { overzicht: vOverzicht, mijnwerk: (typeof vMijnWerk === "function" ? vMijnWerk : vOverzicht), projecten: vProjecten, taken: vTaken, planning: vPlanning, uren: vUren, contacten: vContacten, notities: vNotitiesAlle, voorstellen: vVoorstellen, aankoop: (typeof vFactuurTab === "function" ? vFactuurTab : typeof vAankoop === "function" ? vAankoop : vOverzicht), team: vTeam, rapporten: vRapporten, instellingen: vInstellingen, naservice: (typeof vNaserviceAlle === "function" ? vNaserviceAlle : vOverzicht), arbeiders: (typeof vArbeiders === "function" ? vArbeiders : vOverzicht), uitvoering: (typeof vUitvoering === "function" ? vUitvoering : vOverzicht), functiekaart: (typeof vFunctiekaart === "function" ? vFunctiekaart : vOverzicht) };   // 2.0: functiekaart (hubs.js)   // 1.98: uitvoering (uitvoering.js)   // 1.80: arbeiders (arbeiders.js)   // 1.77: naservice   // 1.50: aankoop = tabblad Facturen (klanten + aannemers)
   // 1.48.3: horizontale/verticale scrollpositie van tabellen (.tw, bv. de vorderingsstaat) bewaren bij het hertekenen — anders springt de tabel terug naar links
   const acctI = typeof acctFocusIndex === "function" ? acctFocusIndex() : -1;   // 1.51: focus in het accountmenu bewaren
   const scrollSleutel = [S.view, S.project, S.ptab].join("|"); const scrolls = app.dataset.scroll === scrollSleutel ? [...app.querySelectorAll(".tw")].map(e => [e.scrollLeft, e.scrollTop]) : [];
@@ -878,13 +878,13 @@ function render() {
   <header class="top">
     <div class="top-in">
       <div class="brand"><span class="mark">BROS</span><span class="name">Planbord</span></div>
-      <nav class="tabs" aria-label="Hoofdnavigatie">${TABS.filter(([, , r]) => !r || isBeheer()).filter(([k]) => typeof acctMenu !== "function" || !ACCT_TABS.includes(k)).filter(([k]) => k !== "aankoop" || ((typeof vAankoop === "function"))).filter(([k]) => typeof navMeer !== "function" || !MEER_TABS.includes(k)).map(([k, l]) => `<button data-nav="${k}" ${S.view === k ? 'aria-current="page"' : ""}>${l}${k === "voorstellen" && voorstellenOpen().length ? ` <span class="cnt" style="background:var(--crit);color:#fff">${voorstellenOpen().length}</span>` : ""}${k === "mijnwerk" && typeof mwTeller === "function" && mwTeller() ? ` <span class="cnt" style="background:var(--crit);color:#fff" title="te laat">${mwTeller()}</span>` : ""}${k === "aankoop" && factTeDoen() ?` <span class="cnt" style="background:var(--crit);color:#fff">${factTeDoen()}</span>` : ""}</button>`).join("")}</nav>${typeof navMeer === "function" ? navMeer() : ""}
+      <nav class="tabs" aria-label="Hoofdnavigatie">${typeof hubNav === "function" ? hubNav() : TABS.filter(([, , r]) => !r || isBeheer()).filter(([k]) => typeof acctMenu !== "function" || !ACCT_TABS.includes(k)).filter(([k]) => k !== "aankoop" || ((typeof vAankoop === "function"))).filter(([k]) => typeof navMeer !== "function" || !MEER_TABS.includes(k)).map(([k, l]) => `<button data-nav="${k}" ${S.view === k ? 'aria-current="page"' : ""}>${l}${k === "voorstellen" && voorstellenOpen().length ? ` <span class="cnt" style="background:var(--crit);color:#fff">${voorstellenOpen().length}</span>` : ""}${k === "mijnwerk" && typeof mwTeller === "function" && mwTeller() ? ` <span class="cnt" style="background:var(--crit);color:#fff" title="te laat">${mwTeller()}</span>` : ""}${k === "aankoop" && factTeDoen() ?` <span class="cnt" style="background:var(--crit);color:#fff">${factTeDoen()}</span>` : ""}</button>`).join("")}</nav>${typeof hubNav === "function" ? "" : typeof navMeer === "function" ? navMeer() : ""}
       <div class="who"><button class="zk-knop" type="button" data-act="zoek" title="Snel zoeken — ⌘K of /"><span>⌕</span><span class="zk-lbl">Zoeken</span><kbd>${/Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent) ? "⌘" : "Ctrl "}K</kbd></button>${dagRing()}${typeof acctMenu === "function" ? acctMenu() : `<span class="who-cell">${avatar(S.me.id)}<span style="font-weight:600">${esc(S.me.name)}</span></span>${typeof tmKnop === "function" ? tmKnop() : ""}<button class="btn ghost sm" data-act="change-password" title="Wachtwoord wijzigen">Wachtwoord</button><button class="btn ghost sm" data-act="logout" title="Uitloggen">Uitloggen</button>`}</div>
     </div>
     <div class="update" id="updateBar"><span>Er is een nieuwe versie van het Planbord.</span><button class="btn sm primary" data-act="reload">Nu herladen</button><button class="btn sm ghost" data-act="update-later">Later</button></div>
   </header>
   ${typeof gsmBalk === "function" ? gsmBalk() : ""}
-  <main>${zwaarWacht() ? `<div class="panel" style="margin-top:24px"><div class="empty"><b>Laden…</b><span class="muted">nog even de documenten, verslagen en beelden ophalen</span></div></div>` : (views[S.view] || vOverzicht)()}</main>
+  <main>${typeof hubSub === "function" ? hubSub() : ""}${zwaarWacht() ?`<div class="panel" style="margin-top:24px"><div class="empty"><b>Laden…</b><span class="muted">nog even de documenten, verslagen en beelden ophalen</span></div></div>` : (views[S.view] || vOverzicht)()}</main>
   <footer>BROS Planbord v${APP_VERSION}</footer>`;
   app.dataset.scroll = scrollSleutel;
   if (scrolls.length) app.querySelectorAll(".tw").forEach((e, i) => { const k = scrolls[i]; if (k && (k[0] || k[1])) { e.scrollLeft = k[0]; e.scrollTop = k[1]; } });
@@ -892,6 +892,7 @@ function render() {
   if (acctI >= 0 && typeof acctFocus === "function") acctFocus(acctI);
   if (typeof vgNaRender === "function") vgNaRender();   // 1.54: de vaste opnamespeler verbergen buiten de vergadering
   if (typeof uitlegInklappen === "function") uitlegInklappen();   // 1.71: lange uitleg in panelen achter een ⓘ
+  if (typeof gbNaRender === "function") gbNaRender();   // 2.0: gebruiksmeting per scherm (hubs.js, script 088)
 }
 let loginMode = "password";
 let loginNotice = URL_AUTH.error ? (/expired|invalid|otp/i.test(URL_AUTH.error) ? "Deze link is vervallen of al gebruikt. Log in met je wachtwoord, of vraag hieronder een nieuwe link aan." : "Inloggen via de link lukte niet: " + URL_AUTH.error.replace(/\+/g, " ")) : "";
@@ -1005,7 +1006,7 @@ function vOverzicht() {
   const wj = typeof vWachtOpJou === "function";   // 1.51: wat al in "Wacht op jou" staat (te laat, vandaag en morgen) niet nog eens tonen
   const mineVol = open.filter(t => t.assignee === S.me.id && !(wj && wjInLijst(t))).sort((a, b) => (a.eind || "9").localeCompare(b.eind || "9")), mineAll = mineVol.length, mine = mineVol.slice(0, 10);
   return `
-  <div class="page-head"><div><div class="eyebrow">Week ${weekNr(todayIso)} · ${fmtLong(todayIso)}</div><h1>Overzicht</h1></div>
+  <div class="page-head"><div><div class="eyebrow">Week ${weekNr(todayIso)} · ${fmtLong(todayIso)}</div><h1>${typeof hubNav === "function" ? "Vandaag" : "Overzicht"}</h1></div>
     <div class="actions"><button class="btn" data-act="new-task">+ Taak</button><button class="btn" data-act="log-hours">+ Uren</button>${isBeheer() ? `<button class="btn primary" data-act="new-project">+ Project</button>` : ""}</div></div>
   ${typeof vWachtOpJou === "function" ? vWachtOpJou() : ""}
   <div class="grid kpi" style="margin-bottom:16px">
@@ -1069,17 +1070,18 @@ function vProjecten() {
   <div class="page-head"><div><div class="eyebrow">${ps.length === alle.length ? ps.length + " projecten" : ps.length + " van " + alle.length + " projecten"}</div><h1>Projecten</h1></div>
     <div class="actions">${beheer ? `<button class="btn primary" data-act="new-project">+ Nieuw project</button>` : ""}</div></div>
   <div class="mw-chips proj-zicht" role="group" aria-label="Welke projecten tonen">${Object.entries(PROJ_STATUS).map(([k, v]) => `<button type="button" data-projzicht="${k}" aria-pressed="${zicht.includes(k)}" title="${zicht.includes(k) ? "Verbergen" : "Ook tonen"}">${v} <span class="cnt">${nSt(k)}</span></button>`).join("")}${std ? "" : `<button type="button" class="proj-zicht-std" data-projzicht="*" title="Terug naar In offerte en Lopend">standaard</button>`}</div>
-  <div class="panel tw"><table class="t"><thead><tr>${th("nummer", "Nr")}${th("klant", "Klant · project")}${th("status", "Status")}${th("fase", "Fase")}${th("lead", "Lead")}${th("timing", "Timing")}${beheer ? th("forfait", "Forfait", "r") : ""}${th("taken", "Taken", "r")}<th class="sortable ${key === "uren" ? "on" : ""}" data-sort="uren" style="min-width:140px">Uren<span class="arrow">${key === "uren" ? (dir === "asc" ? "↑" : "↓") : ""}</span></th></tr></thead><tbody>
+  <div class="panel tw"><table class="t"><thead><tr>${th("nummer", "Nr")}${th("klant", "Klant · project")}${th("status", "Status")}${th("fase", "Fase")}${typeof cpAanZetCel === "function" ? `<th title="Wie is aan zet: BROS, de klant of een aannemer (rood = te laat)">Aan zet</th>` : ""}${th("lead", "Lead")}${th("timing", "Timing")}${beheer ? th("forfait", "Forfait", "r") : ""}${th("taken", "Taken", "r")}<th class="sortable ${key === "uren" ? "on" : ""}" data-sort="uren" style="min-width:140px">Uren<span class="arrow">${key === "uren" ? (dir === "asc" ? "↑" : "↓") : ""}</span></th></tr></thead><tbody>
   ${ps.map(({ p, ts, pl, dn, st, en }) => `<tr class="click" data-open="${p.id}">
     <td class="num muted">${esc(p.nummer || "")}</td>
     <td><div class="row-title">${esc(p.klant)}${p.drive_url ? ` <a class="drive-ico" href="${esc(safeUrl(p.drive_url))}" target="_blank" rel="noopener" title="Projectmap openen in Google Drive">📁</a>` : ""}<small>${KLANTCODE[p.klanttype] || ""}${p.naam && p.naam !== p.klant ? " · " + esc(p.naam) : ""}${p.gemeente ? " · " + esc(p.gemeente) : ""}</small></div></td>
     <td>${projStatusKnop(p)}</td>
     <td><span class="pill phase">${esc(faseName(p.fase_nr) || "—")}</span></td>
+    ${typeof cpAanZetCel === "function" ? `<td>${cpAanZetCel(p)}</td>` : ""}
     <td>${p.lead ? avatar(p.lead) : "—"}</td>
     <td class="num">${fmt(st)} → ${fmt(en)}</td>
     ${beheer ? `<td class="r num">${eur(p.forfait)}</td>` : ""}
     <td class="r num">${ts.filter(t => t.status === "done").length}/${ts.length}</td>
-    <td><div class="num" style="font-size:12px;margin-bottom:3px">${nl(dn)} / ${nl(pl)} u</div><div class="bar"><i class="${dn > pl && pl ? "over" : ""}" style="width:${pl ? Math.min(dn / pl, 1) * 100 : 0}%"></i></div></td></tr>`).join("") || `<tr><td colspan="9"><div class="empty">${alle.length ? `<b>Geen projecten met deze status</b>Vink hierboven aan welke projecten je wilt zien.` : `<b>Nog geen projecten</b>${beheer ? "Maak het eerste project aan met de knop rechtsboven." : "De beheerder maakt projecten aan."}`}</div></td></tr>`}
+    <td><div class="num" style="font-size:12px;margin-bottom:3px">${nl(dn)} / ${nl(pl)} u</div><div class="bar"><i class="${dn > pl && pl ? "over" : ""}" style="width:${pl ? Math.min(dn / pl, 1) * 100 : 0}%"></i></div></td></tr>`).join("") || `<tr><td colspan="10"><div class="empty">${alle.length ? `<b>Geen projecten met deze status</b>Vink hierboven aan welke projecten je wilt zien.` : `<b>Nog geen projecten</b>${beheer ? "Maak het eerste project aan met de knop rechtsboven." : "De beheerder maakt projecten aan."}`}</div></td></tr>`}
   </tbody></table></div>`;
 }
 /* 1.80: tabblad Info — werfadres (Google Maps, route), klant en contactpersonen (bellen, mailen), aannemers, BROS-lead en arbeiders */
@@ -1103,7 +1105,10 @@ function vProjectDetail(p) {
   if (typeof vNaservice === "function" && typeof nsKlaar === "function" && nsKlaar() && !p.intern) { const i = tabs.findIndex(t => t[0] === "werf"); const nN = nsTeller(p.id); tabs.splice(i >= 0 ? i + 1 : tabs.length, 0, ["naservice", "Naservice" + (nN ? ` <span class="cnt" style="background:var(--crit);color:#fff">${nN}</span>` : p.voorlopig_opgeleverd_op && !p.definitief_opgeleverd_op ? ` <span class="cnt">●</span>` : "")]); }   // 1.77: naservice (naservice.js, script 069)
   if (p.intern && typeof vgIntern === "function") tabs.unshift(["intern", "Overzicht"]);
   if (typeof INFO === "object" && !p.intern) { const i = tabs.findIndex(t => t[0] === "taken"); tabs.splice(i + 1, 0, ["info", "Info"]); }   // 1.80: klantgegevens met Maps/bellen/mailen (info-weergave.js)
+  if (typeof cpTabs === "function") cpTabs(p, tabs);   // 2.0: Stand van zaken vooraan, tabbladen volgens de stand van het project (hubs.js)
+  if (S.ptab === "cockpit" && !tabs.some(t => t[0] === "cockpit")) S.ptab = p.intern && tabs.some(t => t[0] === "intern") ? "intern" : "taken";
   let body = "";
+  if (S.ptab === "cockpit" && typeof vCockpit === "function") body = vCockpit(p); else
   if (S.ptab === "info" && typeof INFO === "object") body = vInfoProject(p); else
   if (S.ptab === "taken") {
     const byFase = {}; ts.forEach(t => { (byFase[t.fase_nr || 0] = byFase[t.fase_nr || 0] || []).push(t); });
@@ -1435,7 +1440,7 @@ function vInstellingen() {
   const f = S.fasen[S.selFase]; const ts = S.standaardtaken.filter(t => t.fase_nr === S.selFase);
   return `
   <div class="page-head"><div><div class="eyebrow">Beheer</div><h1>Instellingen</h1><div class="sub">Drive-koppeling, postenbibliotheek voor meetstaten, fasen en standaardtaken. Wijzigingen gelden voor wat je hierna aanmaakt; bestaande projecten houden hun taken en meetstaatregels.</div></div></div>
-  ${zonderMapPaneel()}
+  ${zonderMapPaneel()}${typeof vGebruikPaneel === "function" ? vGebruikPaneel() : ""}${typeof vDagmailPaneel === "function" ? vDagmailPaneel() : ""}
   <div class="panel" style="margin-bottom:16px"><div class="panel-head"><div><h3>Weergave</h3></div></div><div class="panel-body"><label class="sw-row"><input type="checkbox" class="sw" data-act-uitleg="1" ${(() => { try { return localStorage.getItem("bros.uitleg") === "1"; } catch (e) { return false; } })() ? "checked" : ""}><span><b>Uitleg in panelen altijd tonen</b><small class="muted" style="display:block">Anders staat lange uitleg achter een ⓘ naast de titel. Geldt voor deze browser.</small></span></label></div></div>
   <div class="panel" style="margin-bottom:16px"><div class="panel-head"><h3>Drive-koppeling</h3><span class="pill ${driveReady() ? "st-afgerond" : "st-offerte"}">${driveReady() ? "ingesteld" : "niet ingesteld"}</span></div>
     <div class="panel-body"><div class="form-grid">
@@ -2184,7 +2189,7 @@ document.addEventListener("click", (e) => {
   if (d.close != null) return closeModal();
   if (d.sort) { S.sort = { key: d.sort, dir: S.sort.key === d.sort && S.sort.dir === "asc" ? "desc" : S.sort.key === d.sort ? "asc" : (["klant", "lead", "status", "fase"].includes(d.sort) ? "asc" : "desc") }; try { localStorage.setItem("bros.sort", JSON.stringify(S.sort)); } catch (err) { } return render(); }
   if (d.nav) { S.view = d.nav; S.project = null; if (d.nav === "planning") S.filters.project = ""; return render(); }
-  if (d.open) { S.view = "projecten"; S.project = d.open; S.ptab = d.optab || S.ptab || "taken"; return render(); }
+  if (d.open) { S.view = "projecten"; const ander = S.project !== d.open; S.project = d.open; S.ptab = d.optab || (ander && typeof cpOk === "function" && cpOk(d.open) ? "cockpit" : S.ptab) || "taken"; return render(); }   // 2.0: een ander project opent op Stand van zaken
   if (d.back) { S.project = null; return render(); }
   if (d.ptab) { S.ptab = d.ptab; return render(); }
   if (d.gtoggle) { S.ganttOpen[d.gtoggle] = S.ganttOpen[d.gtoggle] === false; return render(); }
@@ -2357,7 +2362,7 @@ document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !/^(SELE
 
 /* ---------- versiecontrole: melden als er een nieuwe versie online staat ---------- */
 let updateAvailable = false;
-const APP_FILES = ["index.html", "app.js", "config.js", "vendor/supabase-2.45.4.js", "postcodes.js", "meetstaat-export.js", "meetstaat-import.js", "tekenen.js", "symbolen.js", "vendor/dxf-parser.js", "version.json", "klant/index.html", "klant/portaal.js", "klant/i18n-en.js", "kp-beheer.js", "pv-beheer.js", "portaal-voorbeeld.js", "agenda.js", "afspraken.js", "logo-mark.svg", "werf/index.html", "werf/werf.js", "werf/sw.js", "aannemer/index.html", "aannemer/aannemer.js", "aannemer/handleiding.json", "af-beheer.js", "deb-beheer.js", "verantwoordelijken.js", "reserve.js", "commissie.js", "commissie-portaal.js", "wacht.js", "fin-planning.js", "vergaderingen.js", "plan2cad.js", "renders.js", "info-weergave.js", "arbeiders.js", "arbeider/index.html", "arbeider/arbeider.js", "uitvoering.js"];
+const APP_FILES = ["index.html", "app.js", "config.js", "vendor/supabase-2.45.4.js", "postcodes.js", "meetstaat-export.js", "meetstaat-import.js", "tekenen.js", "symbolen.js", "vendor/dxf-parser.js", "version.json", "klant/index.html", "klant/portaal.js", "klant/i18n-en.js", "kp-beheer.js", "pv-beheer.js", "portaal-voorbeeld.js", "agenda.js", "afspraken.js", "logo-mark.svg", "werf/index.html", "werf/werf.js", "werf/sw.js", "aannemer/index.html", "aannemer/aannemer.js", "aannemer/handleiding.json", "af-beheer.js", "deb-beheer.js", "verantwoordelijken.js", "reserve.js", "commissie.js", "commissie-portaal.js", "wacht.js", "fin-planning.js", "vergaderingen.js", "plan2cad.js", "renders.js", "info-weergave.js", "arbeiders.js", "arbeider/index.html", "arbeider/arbeider.js", "uitvoering.js", "navigatie.js", "hubs.js"];
 /* de browser-cache omzeilen: alle bestanden van de app vers ophalen (cache: "reload" ververst de HTTP-cache) en dan herladen */
 async function hardReload() {
   try { sessionStorage.setItem("pb-state", JSON.stringify({ view: S.view, project: S.project, ptab: S.ptab })); } catch (e) { }

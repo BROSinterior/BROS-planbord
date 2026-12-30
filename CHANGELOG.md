@@ -2,6 +2,22 @@
 
 De nieuwste versie staat bovenaan. (Vanaf 1.48 houdt `version.json` enkel de laatste versie bij; het Planbord vraagt dat bestand elke 5 minuten op.)
 
+## 2.0.0 — 2026-12-30 (databasescript 088, nieuwe Code.gs, pushen) — overzichtelijker: vijf vaste plekken
+
+- **Vijf vaste plekken** in de hoofdbalk en op de gsm: **Vandaag · Projecten · Planning · Financieel · Mensen**, elk met een rij tabbladen. Het menu Meer verdwijnt. Alle bestaande schermen blijven, enkel op een vaste plek:
+  - Vandaag: Te behandelen, Mijn werk, Uren, Notities;
+  - Projecten: Projecten, Vragen en klachten, Naservice;
+  - Planning: Fasen (Gantt), Week (Uitvoering), Lijst (Taken);
+  - Financieel: Facturen (beheer), Cijfers;
+  - Mensen: Contacten, Team, Arbeiders (beheer).
+- **Te behandelen** (was Wacht op jou): ook naservice- en opleverpunten, reacties op het ontwerp, een aannemer die een datum niet kan; beheer ook arbeiders te keuren en problemen in de uitvoeringsplanning. Nieuw: **wacht op klant of aannemer (te laat)**, zodat je weet wie je moet aanspreken.
+- **Wie is aan zet** overal met dezelfde woorden: BROS aan zet · wacht op klant · wacht op aannemer. Kolom **Aan zet** in de projectenlijst (rood = te laat).
+- **Stand van zaken**: een project opent op een cockpit met fase, volgende stap, wat openstaat per partij, de komende 2 weken en (beheer) gefactureerd en nog niet betaald. De groepen van tabbladen volgen de stand van het project (ontwerp → uitvoering → nazorg).
+- **Functiekaart** onder je naam (en "Wat staat waar?" naast de tabbladen): elke functie, voor wie, de portalen en de automatische mails.
+- **Gebruiksmeting** (tabel `gebruik`, script 088): welk scherm het team opent; Instellingen › Gebruik toont na 2–3 weken wat niemand gebruikt.
+- **Dagmail** voor het team: elke werkdag rond 7 u één mail per teamlid met wat op hem of haar wacht (enkel als er iets is). Aan/uit in Instellingen.
+- Tests: `tests/t200.py` en `tests/t200_gs.js`; de navigatietests (t71, t73) volgen de nieuwe plekken.
+
 ## 1.99.0 — 2026-12-30 (databasescript 087, nieuwe Code.gs, pushen) — uitvoeringsplanning, stap 3 tot 5
 
 - **Weekbord** (Meer › Uitvoering › Per persoon, op een computer):

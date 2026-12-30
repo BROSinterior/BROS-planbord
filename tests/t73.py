@@ -37,8 +37,8 @@ with sync_playwright() as pw:
     ok("compatibiliteitscode opgeruimd (enkel schemaV ≥ 64 blijft)", p.evaluate("() => SCHEMA_MIN") == 63)
     # Mijn werk
     top = p.locator("nav.tabs").inner_text()
-    ok("hoofdmenu: Mijn werk met rood bolletje (te laat)", "Mijn werk" in top and p.locator("nav.tabs [data-nav=mijnwerk] .cnt").count() == 1, top)
-    p.locator("nav.tabs [data-nav=mijnwerk]").click(); p.wait_for_timeout(500)
+    ok("Vandaag: tabblad Mijn werk met rood bolletje (te laat)", "Vandaag" in top and p.locator(".hub-sub [data-nav=mijnwerk] .cnt").count() == 1, p.locator(".hub-sub").inner_text())   # 2.0: onder Vandaag
+    p.locator(".hub-sub [data-nav=mijnwerk]").click(); p.wait_for_timeout(500)
     t = body()
     ok("Mijn werk: groepen Te laat / Deze week / Later", all(x in t.upper() for x in ["TE LAAT", "DEZE WEEK", "LATER"]), t[:800])
     ok("Mijn werk: taak, to-do (met punten), werfpunt", "Offerte nakijken" in t and "Stopcontacten keuken uitzetten" in t and "Barst in de tegel" in t and "Werfpunt" in t and "To-do" in t, t[:1500])
@@ -79,10 +79,10 @@ with sync_playwright() as pw:
     m.screenshot(path=WORK + "/shots/t73-uren.png")
     # gsm: Mijn werk in de balk
     g, e3 = nieuwe_pagina(b, 390, 844); login(g, "beheer@test.local")
-    g.locator(".gsm-balk [data-nav=mijnwerk]").click(); g.wait_for_timeout(500)
-    ok("gsm: Mijn werk in de balk", g.evaluate("() => S.view") == "mijnwerk" and g.evaluate("() => document.documentElement.scrollWidth <= window.innerWidth + 1"))
-    g.locator("[data-act=nav-meer-gsm]").click(); g.wait_for_timeout(300)
-    ok("gsm: Taken onder Meer", "Taken" in g.locator(".nav-menu.gsm").inner_text())
+    g.locator(".gsm-balk [data-hub=vandaag]").click(); g.wait_for_timeout(300); g.locator(".hub-sub [data-nav=mijnwerk]").click(); g.wait_for_timeout(500)
+    ok("gsm: Mijn werk via Vandaag", g.evaluate("() => S.view") == "mijnwerk" and g.evaluate("() => document.documentElement.scrollWidth <= window.innerWidth + 1"))
+    g.locator(".gsm-balk [data-hub=planning]").click(); g.wait_for_timeout(300)
+    ok("gsm: Taken als Planning › Lijst", "Lijst" in g.locator(".hub-sub").inner_text())
     g.screenshot(path=WORK + "/shots/t73-gsm.png")
     # te oude databank
     pg("update instellingen set value = jsonb_set(value, '{versie_schema}', '60') where key='app'", f=None)

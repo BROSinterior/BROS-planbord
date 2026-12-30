@@ -2588,6 +2588,71 @@ const BACKUP_TABELLEN = ["profiles", "tarieven", "fasen", "standaardtaken", "pro
   "vergaderingen", "verwerkingen", "vergadering_uitvoer", "vergadering_punten", "vergadering_feedback", "verwerker_status", "ms_raming", "document_aannemers", "goedkeuring_aannemers", "naservice_punten", "naservice_gebeurtenissen", "project_arbeiders", "werk_uren", "kastickets", "opleveringen", "oplevering_documenten", "oplevering_log", "vordering_betalingen", "klant_tevredenheid", "werk_dagen", "vennootschappen", "project_lot_vennootschap", "inzet", "afwezigheden"];   // 1.98 (script 086) · 1.96 (script 084) · 1.95 (script 083) · 1.87 (script 076) · 1.86 (script 075) · 1.85 (script 074) · 1.49 (script 047), 1.50 (048), 1.52 (049), 1.54 (051), 1.55 (052), 1.56 (053)
 const BACKUP_OPTIONEEL = ["aannemer_facturen", "aannemer_hulp", "betaalherinneringen", "fin_plan", "fin_vaste_kosten", "fin_instellingen", "vergaderingen", "verwerkingen", "vergadering_uitvoer", "vergadering_punten", "vergadering_feedback", "verwerker_status", "ms_raming", "document_aannemers", "goedkeuring_aannemers", "naservice_punten", "naservice_gebeurtenissen", "project_arbeiders", "werk_uren", "kastickets", "opleveringen", "oplevering_documenten", "oplevering_log", "vordering_betalingen", "klant_tevredenheid", "werk_dagen", "vennootschappen", "project_lot_vennootschap", "inzet", "afwezigheden"];   // bestaan pas na script 047/049: ontbreken is dan geen back-upfout
 const BACKUP_ORDE = { fasen: "nr", loten: "nr", tarieven: "user_id", instellingen: "key", klant_timing: "project_id,fase_nr", prijsvraag_gunningen: "prijsvraag_id,post_id", meetstaat_prijzen: "post_id", plan_symbolen: "code", verwerker_status: "naam", document_aannemers: "document_id,contact_id", werk_dagen: "user_id,datum", vennootschappen: "code", project_lot_vennootschap: "project_id,lot" };
+/* =====================================================================
+   2.0 — Dagmail voor het team: elke werkdag vanaf 7 u één mail per teamlid (beheer en medewerker, actief) met wat op
+   hem of haar wacht — te laat, vandaag, vragen en klachten, werfpunten te beoordelen, meerwerk, keuzes, prijzen,
+   naservice; beheer ook facturen en arbeiders te keuren. Niets → geen mail. Medewerkers krijgen de projectmeldingen
+   van de projecten waarvan ze lead zijn. Uitzetten: instellingen 'dagmail' {"aan": false} (Planbord › Instellingen).
+   Facturen opvolgen, de back-up- en bewakingsmails en de mails per gebeurtenis blijven zoals ze zijn.
+   Voorbeeld zonder te versturen: dagmailProef() — alles naar YUKI.REPORT_TO.
+   ===================================================================== */
+const DAGMAIL = { UUR: 7 };
+function dagmailProef() { return dagmailTeam(new Date(), true, true); }
+function dagmailTeam(nu, forceer, proef) {
+  nu = nu || new Date(); const props = PropertiesService.getScriptProperties();
+  const dag = Utilities.formatDate(nu, "Europe/Brussels", "yyyy-MM-dd"), wd = Number(Utilities.formatDate(nu, "Europe/Brussels", "u")), uur = Number(Utilities.formatDate(nu, "Europe/Brussels", "H"));
+  if (!forceer && (wd > 5 || uur < DAGMAIL.UUR || props.getProperty("DAGMAIL_DAG") === dag)) return { overgeslagen: true };
+  let inst = {}; try { const r = pbAdmin("/rest/v1/instellingen?key=eq.dagmail&select=value", "get") || []; inst = (r[0] && r[0].value) || {}; } catch (e) { }
+  if (inst.aan === false && !proef) { props.setProperty("DAGMAIL_DAG", dag); return { uit: true }; }
+  if (!mailRuimte(6)) return { quotum: true };
+  if (!proef) props.setProperty("DAGMAIL_DAG", dag);   // eerst noteren: een fout halverwege geeft geen tweede ronde
+  const lees = (pad) => { try { return pbAdmin(pad, "get") || []; } catch (e) { return []; } };
+  const team = lees("/rest/v1/profiles?role=in.(beheer,medewerker)&active=eq.true&select=id,name,email,role").filter(u => u.email);
+  let open; try { open = pbAdmin("/rest/v1/taken?status=neq.done&select=id,project_id,titel,assignee,start,eind,afspraak,afspraak_van,afspraak_team&limit=5000", "get") || []; }
+  catch (e) { open = lees("/rest/v1/taken?status=neq.done&select=id,project_id,titel,assignee,start,eind,afspraak,afspraak_van&limit=5000"); }
+  const projecten = lees("/rest/v1/projecten?select=id,nummer,klant,naam,lead,status&limit=3000");
+  const pr = {}; projecten.forEach(x => { pr[x.id] = x; });
+  const actief = (pid) => pr[pid] && ["offerte", "lopend", "voorlopig", "on_hold"].indexOf(pr[pid].status) >= 0;
+  const voorstellen = lees("/rest/v1/taak_voorstellen?status=eq.open&select=project_id,titel,onderwerp,voorgestelde_user");
+  const vs = lees("/rest/v1/vaststellingen?status=eq.open&te_beoordelen=eq.true&select=project_id");
+  const mw = lees("/rest/v1/meerwerk_aanvragen?status=eq.ingediend&select=project_id");
+  const kz = lees("/rest/v1/keuzes?status=eq.gekozen&select=project_id");
+  const pa = lees("/rest/v1/prijsaanvragen?status=eq.ingediend&select=project_id");
+  const ns = lees("/rest/v1/naservice_punten?status=in.(ontvangen,opgelost)&select=project_id");
+  const afb = lees("/rest/v1/aannemer_facturen?status=eq.ontvangen&select=id").length;
+  const her = lees("/rest/v1/betaalherinneringen?status=in.(voorgesteld,mislukt)&select=id").length;
+  const arb = lees("/rest/v1/werk_uren?status=eq.ingediend&select=id").length + lees("/rest/v1/kastickets?status=eq.ingediend&select=id").length;
+  const pn = (pid) => { const x = pr[pid]; return x ? (x.nummer ? x.nummer + " · " : "") + (x.klant || "") : ""; };
+  const d = (iso) => iso ? iso.slice(8, 10) + "/" + iso.slice(5, 7) : "";
+  const tel = (lijst, mag, woord1, woordN) => { const per = {}; lijst.filter(x => mag(x.project_id)).forEach(x => { per[x.project_id] = (per[x.project_id] || 0) + 1; });
+    return Object.keys(per).map(pid => (per[pid] === 1 ? "1 " + woord1 : per[pid] + " " + woordN) + " — " + pn(pid)); };
+  const basis = PORTAAL.URL.replace(/klant\/?$/, "");
+  const res = { gemaild: [], leeg: [] };
+  team.forEach(u => {
+    const beheer = u.role === "beheer"; const mag = (pid) => actief(pid) && (beheer || pr[pid].lead === u.id);
+    const dagT = (t) => t.afspraak ? (t.start || t.eind) : t.eind;
+    const laat = open.filter(t => t.assignee === u.id && t.eind && t.eind < dag && !t.afspraak).sort((a, b) => a.eind.localeCompare(b.eind));
+    const vandaag = open.filter(t => (t.assignee === u.id || (t.afspraak_team || []).indexOf(u.id) >= 0) && (dagT(t) === dag || t.start === dag)).sort((a, b) => String(a.afspraak_van || "").localeCompare(String(b.afspraak_van || "")));
+    const vragen = voorstellen.filter(v => mag(v.project_id) || v.voorgestelde_user === u.id).map(v => (v.onderwerp === "klacht" ? "Klacht: " : "Vraag: ") + (v.titel || "") + " — " + pn(v.project_id));
+    const extern = vragen.concat(tel(vs, mag, "werfpunt te beoordelen", "werfpunten te beoordelen"), tel(mw, mag, "meerwerkaanvraag", "meerwerkaanvragen"), tel(kz, mag, "keuze te bevestigen", "keuzes te bevestigen"),
+      tel(pa, mag, "prijs ontvangen", "prijzen ontvangen"), tel(ns, mag, "naservicepunt vraagt actie", "naservicepunten vragen actie"));
+    const geld = beheer ? [].concat(her ? [her + (her === 1 ? " betalingsherinnering wacht" : " betalingsherinneringen wachten") + " op je akkoord"] : [], afb ? [afb + (afb === 1 ? " aannemersfactuur" : " aannemersfacturen") + " te behandelen"] : [], arb ? [arb + " uren en uitgaven van arbeiders te keuren"] : []) : [];
+    if (!laat.length && !vandaag.length && !extern.length && !geld.length) { res.leeg.push(u.email); return; }
+    const naam = String(u.name || "").split(" ")[0];
+    const blok = (titel, regels) => regels.length ? "<h3 style=\"font-size:15px;margin:18px 0 4px\">" + titel + "</h3><ul style=\"padding-left:18px;margin:4px 0\">" + regels.map(r => "<li style=\"margin:3px 0\">" + H(r) + "</li>").join("") + "</ul>" : "";
+    const rLaat = laat.slice(0, 15).map(t => t.titel + " — " + pn(t.project_id) + " (sinds " + d(t.eind) + ")").concat(laat.length > 15 ? ["en nog " + (laat.length - 15)] : []);
+    const rNu = vandaag.slice(0, 15).map(t => (t.afspraak && t.afspraak_van ? String(t.afspraak_van).slice(0, 5) + " " : "") + t.titel + " — " + pn(t.project_id));
+    const html = "<div style=\"font-family:Helvetica,Arial,sans-serif;font-size:14px;line-height:1.5;color:#1B1E1C;max-width:680px\"><p>Dag " + H(naam) + ",</p><p>Dit wacht vandaag op jou in het Planbord.</p>"
+      + blok("Te laat", rLaat) + blok("Vandaag", rNu) + blok("Van klanten en aannemers", extern) + blok("Facturen en arbeiders", geld)
+      + "<p style=\"margin:22px 0\"><a href=\"" + basis + "\" style=\"background:#1B1E1C;color:#fff;text-decoration:none;padding:10px 18px;border-radius:8px;font-weight:600;display:inline-block\">Openen in het Planbord (Vandaag)</a></p>"
+      + "<p style=\"color:#767D78;font-size:12px\">Je krijgt deze mail elke werkdag rond 7 u, enkel als er iets op je wacht.</p></div>";
+    const sam = [laat.length ? laat.length + " te laat" : "", vandaag.length ? vandaag.length + " vandaag" : "", extern.length + geld.length ? (extern.length + geld.length) + " te behandelen" : ""].filter(Boolean).join(" · ");
+    const tekst = html.replace(/<li[^>]*>/g, "- ").replace(/<\/(li|p|h3)>/g, "\n").replace(/<[^>]+>/g, "").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'") + "\n" + basis;
+    if (!mailRuimte(1)) return;
+    try { portaalMail(proef ? YUKI.REPORT_TO : u.email, (proef ? "[PROEF voor " + u.email + "] " : "") + "Vandaag in het Planbord: " + sam, tekst, html); res.gemaild.push(u.email); } catch (e) { Logger.log("Dagmail " + u.email + ": " + e); }
+  });
+  return res;
+}
 function onderhoud(volledig) {
   const cache = CacheService.getScriptCache();
   if (!cache.get("hartslag")) { cache.put("hartslag", "1", 3000); try { hartslag(); } catch (e) { Logger.log("Hartslag: " + e); } try { triggersHerstellen(); } catch (e) { Logger.log("Triggers: " + e); } }
@@ -2596,6 +2661,7 @@ function onderhoud(volledig) {
   try { opleveringHerinneringen(); } catch (e) { Logger.log("Oplevering herinneringen: " + e); }   // 1.85 (script 074): één herinnering per niet-bevestigd document
   try { uitvoeringenAgendaUur(); } catch (e) { Logger.log("Agenda uitvoeringen: " + e); }   // 1.95 (script 083): taken van de arbeiders → agenda "BROS - uitvoeringen"
   try { werkdagHerinneringen(); } catch (e) { Logger.log("Werkdag herinneringen: " + e); }   // 1.95 (script 083): 20 u — dag nog niet afgesloten
+  try { dagmailTeam(); } catch (e) { Logger.log("Dagmail team: " + e); }   // 2.0: elke werkdag rond 7 u één mail per teamlid
   const props = PropertiesService.getScriptProperties(); const nu = Date.now(), WEEK = 7 * 86400000;
   if (nu - Number(props.getProperty("BACKUP_LAATST") || 0) > WEEK) {
     try { const f = backup(); props.setProperty("BACKUP_LAATST", String(nu)); props.setProperty("BACKUP_GEMELD", ""); props.setProperty("BACKUP_FOUTEN", Object.keys(f).length ? JSON.stringify(f).slice(0, 800) : ""); return; }   // bewaking in een volgende run (elk een eigen 6-minutenvenster)

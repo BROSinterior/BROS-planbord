@@ -15,7 +15,8 @@ Statische webapp (geen build-stap) op een Supabase-database.
 | `meetstaat.js`, `werf.js`, `facturatie.js` | uit app.js gehaald (1.72): meetstaat en prijsvragen · notities, werf, werfverslagen en assistent · goedkeuringen en facturatie |
 | `productie.js` | 1.84: productietekeningen ter goedkeuring aan de klant (Ontwerp › Productie, script 073) |
 | `modules.js` | laadt de tekenmodule (+ Plan2CAD), Renders en de Excel-modules pas wanneer je ze opent (1.72) |
-| `navigatie.js` | hoofdmenu met Meer, gsm-balk, projectgroepen, inklapbare uitleg (1.71) |
+| `navigatie.js` | gsm-balk, projectgroepen, inklapbare uitleg (1.71); het menu Meer is sinds 2.0 vervangen door hubs.js |
+| `hubs.js` | vijf vaste plekken (Vandaag, Projecten, Planning, Financieel, Mensen), projectcockpit Stand van zaken, wie is aan zet, gebruiksmeting, functiekaart, dagmail aan/uit (2.0, script 088) |
 | `mijnwerk.js` | hoofdtabblad Mijn werk (1.73) |
 | `naservice.js`, `naservice-weergave.js` | naservice: tabblad en overzicht in het Planbord; gedeelde weergave (lijn, stappen, historiek) voor Planbord en portalen (1.77) |
 | `tests/` | de testsuite (databank, Planbord en portalen in een browser, Drive-script): `bash tests/alles.sh` — zie tests/README.md; GitHub draait ze bij elke push |
@@ -232,6 +233,19 @@ Activeren: Supabase → SQL Editor → `sql/052_marges_raming.sql` → Run (na 0
 - **Kastickets**: tabel `kastickets` met de foto in de privé opslag `kastickets/<arbeider>/…jpg`. Na goedkeuring (`kasticket_beoordeel`, enkel beheer) mailt het Drive-script de foto naar `YUKI_INBOX` (standaard bros@yukiworks.be). Dat gebeurt meteen (actie `kasticketmail`) en elk uur als vangnet. Privé betaalde tickets vink je af met `kasticket_terugbetaald`.
 - **Tabblad Info** (Planbord, aannemersportaal via de view `aan_klantinfo`, werkportaal): werfadres met Google Maps en route, bellen (`tel:`) en mailen (`mailto:`).
 - Activeren: `sql/071` uitvoeren (controle `3|8|1|71`), het nieuwe `drive/Code.gs` online zetten (nieuwe implementatie) en pushen. Voeg in Supabase → Authentication → URL Configuration → Redirect URLs ook `https://brosinterior.github.io/BROS-planbord/arbeider/` toe.
+
+## Vijf vaste plekken, projectcockpit, gebruiksmeting en dagmail (script 088 + hubs.js + drive/Code.gs, v2.0)
+
+- Hoofdbalk en gsm-balk: **Vandaag · Projecten · Planning · Financieel · Mensen** (`HUBS` in hubs.js). Elke plek heeft een rij tabbladen (`hubSub`) met de bestaande schermen (`S.view` ongewijzigd) en onthoudt het laatste tabblad (localStorage `bros.hub`).
+  - Vandaag = `overzicht` (Te behandelen), `mijnwerk`, `uren`, `notities` · Projecten = `projecten`, `voorstellen`, `naservice` · Planning = `planning` (Fasen), `uitvoering` (Week), `taken` (Lijst) · Financieel = `aankoop` (beheer), `rapporten` · Mensen = `contacten`, `team`, `arbeiders` (beheer).
+  - Het menu Meer verdwijnt (`navMeer` wordt niet meer getoond; `MEER_TABS` en `navMeerItems` blijven als bron voor wie wat ziet). Een nieuw scherm hoort in `HUBS` én in de functiekaart (`FUNCTIEKAART`).
+- **Te behandelen** (wacht.js, id `wachtopjou`): de bestaande lijst plus naservice- en opleverpunten, reacties op het ontwerp, aannemer die een datum niet kan; beheer ook arbeiders te keuren en de controlelijst van de uitvoering. Groep "Wacht op klant of aannemer (te laat)" uit `cpOpen`. `tbTeller()` = het getal bij Vandaag.
+- **Wie is aan zet**: `AANZET` / `azPill` (BROS aan zet · wacht op klant · wacht op aannemer). Kolom "Aan zet" in de projectenlijst (`cpAanZetCel`).
+- **Projectcockpit** (`S.ptab = "cockpit"`, `vCockpit`): een ander project opent hierop. Fase, volgende stap, open punten per partij (`cpOpen`), financieel in het kort (beheer), de komende 2 weken. De groepen van tabbladen volgen `cpStand` (ontwerp → uitvoering → nazorg); in ontwerp geen Oplevering/Naservice.
+- **Gebruiksmeting** (`gebruik`, `gebruik_tel(scherm)`): na elke render één telling per nieuw scherm (`gbNaRender`; projecttabbladen als `p:<tab>`). Enkel beheer leest; Instellingen › Gebruik (`vGebruikPaneel`) toont 30 dagen en wat niet geopend werd. Klant, aannemer en arbeider tellen niet mee; ouder dan 180 dagen wordt opgeruimd.
+- **Functiekaart** (`S.view = "functiekaart"`, onder je naam en via "Wat staat waar?"): elke functie, voor welke rol, portalen en automatische mails; filter per rol.
+- **Dagmail** (`dagmailTeam` in drive/Code.gs, vanuit `onderhoud`): elke werkdag vanaf 7 u één mail per actief teamlid met wat op hem of haar wacht; niets → geen mail. Medewerkers krijgen de meldingen van hun eigen projecten (lead). Aan/uit in Instellingen (instellingen `dagmail`). Proef: `dagmailProef()`.
+- Activeren: `sql/088` uitvoeren (controle `1|1|88`), het nieuwe `drive/Code.gs` online zetten en pushen.
 
 ## Uitvoeringsplanning (script 086 + uitvoering.js + drive/Code.gs, v1.98)
 
