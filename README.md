@@ -36,7 +36,7 @@ Statische webapp (geen build-stap) op een Supabase-database.
 | `aannemer/` | het aannemersportaal (index.html + aannemer.js): werfpunten afwerken, plannen, verslagen, documenten, planning, prijsaanvragen, facturen, vragen aan BROS; `handleiding.json` = de handleiding (ook de bron van de hulp-assistent) |
 | `arbeider/` | het werkportaal voor arbeiders van BROS (index.html + arbeider.js, script 071, 083): Mijn dag (uren, rijtijd, km, uitgaven, dag afsluiten), taken met werfadres en klant, werfpunten en naservice — geen prijzen |
 | `arbeiders.js` | Planbord: Meer ▾ → Arbeiders (enkel beheer) — logins, projecten koppelen, uren en uitgaven goedkeuren, terugbetalingen, dagstaten, vennootschap en agenda per arbeider |
-| `uitvoering.js` | Planbord: Meer ▾ → Uitvoering — planning per werf en per persoon, controlelijst, inzet per dag, afwezigheden (script 086) |
+| `uitvoering.js` | Planbord: Meer ▾ → Uitvoering — planning per werf en per persoon (weekbord met slepen), Projecten (gepland ↔ gewerkt), controlelijst, inzet per dag, afwezigheden (scripts 086–087) |
 | `info-weergave.js` | gedeelde weergave van het tabblad Info: werfadres (Google Maps, route), bellen en mailen |
 | `af-beheer.js` | Planbord: facturen van aannemers opvolgen (Facturatie per project en tabblad Facturen › Aannemers, script 047) |
 | `fin-planning.js` | Planbord: Rapporten › Financiële planning — jaarplanning, businessplan, pdf en Excel voor de bank (script 049, enkel beheer; projecten in/uit: script 050) |
@@ -249,6 +249,12 @@ Activeren: Supabase → SQL Editor → `sql/052_marges_raming.sql` → Run (na 0
   - `planningWijzigingenMelden` (elk uur): vergelijkt per arbeider wat hij van vandaag tot overmorgen doet met de vorige ronde (scripteigenschap `PLAN_SNAP_<id>`). Bij een wijziging volgt één mail, tussen 7 en 21 u.
   - De agenda "BROS - uitvoeringen" vermeldt de ingeplande dagen in de beschrijving.
 - Activeren: `sql/086` uitvoeren (controle `2|30|1|86`), het nieuwe `drive/Code.gs` online zetten en pushen.
+- v1.99 (script 087):
+  - Weekbord (per persoon): slepen met `data-sleep` (`taak:<id>` of `inzet:<id>`) naar een cel `data-drop="<user>|<dag>"`; `uvVerzet` past `inzet` en zo nodig `assignee`/`start`/`eind` aan en roept daarna `arbNaTaak` op.
+  - Projecten (`uvProjecten`): gepland (`taken.uren_gepland`) ↔ ingepland (`inzet`) ↔ gewerkt (`werk_uren`, niet teruggestuurd).
+  - Dagstaten (`arbDagstaat`): kolom Gepland uit `inzet`; de controlelijst meldt geplande dagen van de voorbije 7 dagen zonder ingave en zonder afgesloten dag.
+  - Agenda: heeft een taak inzet, dan maakt het Drive-script per dag een item (merktekens `pbInzet` / `pbDag`, id in `inzet.agenda_event_id`) en verdwijnt het periode-item. Zonder script 087 blijft het één item per taak.
+  - Activeren: `sql/087` uitvoeren (controle `2|87`), het nieuwe `drive/Code.gs` online zetten en pushen.
 
 ## Vragen en klachten doorgeven aan een aannemer (script 085 + drive/Code.gs, v1.97)
 

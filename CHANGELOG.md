@@ -2,6 +2,20 @@
 
 De nieuwste versie staat bovenaan. (Vanaf 1.48 houdt `version.json` enkel de laatste versie bij; het Planbord vraagt dat bestand elke 5 minuten op.)
 
+## 1.99.0 — 2026-12-30 (databasescript 087, nieuwe Code.gs, pushen) — uitvoeringsplanning, stap 3 tot 5
+
+- **Weekbord** (Meer › Uitvoering › Per persoon, op een computer):
+  - bovenaan **Nog in te plannen**: taken van arbeiders zonder inzet per dag, en taken met geplande uren zonder iemand (komende 6 weken);
+  - sleep een taak op een dag van een arbeider: ze gaat naar hem, met de resterende uren (max. 8 u);
+  - sleep een ingeplande dag naar een andere dag, of naar een andere arbeider (na bevestiging gaat de hele taak mee);
+  - valt de dag buiten de periode van de taak, dan schuift de start of het einde mee.
+- **Projecten** (nieuwe knop in Uitvoering): per project en per taak gepland ↔ ingepland ↔ gewerkt, met het verschil. Rijtijd en uren zonder taak tellen mee bij het project. Oranje boven 90 %, rood meer dan 10 % erover.
+- **Gepland ↔ gedaan**:
+  - de dagstaten in Arbeiders hebben een kolom **Gepland** (uren en werf) en tonen de afwijking bij het gewerkte;
+  - de controlelijst meldt dagen van de voorbije week die gepland waren maar waarvoor niets ingegeven werd.
+- **Agenda "BROS - uitvoeringen"**: elke ingeplande dag is een eigen item met de uren. Een taak zonder inzet per dag blijft één item over de periode. Verzette, verwijderde of verplaatste dagen volgen vanzelf (`inzet.agenda_event_id` / `agenda_hash`, script 087).
+- Tests: `tests/t99.py` (databank en scherm) en `tests/t99_gs.js` (Drive-script).
+
 ## 1.98.0 — 2026-12-30 (databasescript 086, nieuwe Code.gs, pushen) — uitvoeringsplanning, stap 1 en 2
 
 **Nieuw scherm Meer › Uitvoering**, om de werkplanning na te kijken: algemeen en per persoon.
