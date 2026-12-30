@@ -85,6 +85,7 @@ function doPost(e) {
     if (body.action === "herinneringen") { try { caller(body.token, true); } catch (x) { return json({ ok: false, error: "Alleen beheerders kunnen herinneringen versturen." }); } return json(Object.assign({ ok: true }, herinneringenVersturen())); }   // 1.50 (script 048): goedgekeurde betalingsherinneringen nu versturen (enkel beheer)
     if (body.action === "antwoordmail") return json(antwoordMail(body));
     if (body.action === "werfpuntantwoord") return json(werfpuntAntwoord(body));
+    if (body.action === "werfpuntdoorgeven") return json(werfpuntDoorgeven(body));   // 1.97 (script 085): vraag of klacht als werfpunt naar een aannemer → mail aan hem
     if (body.action === "werfpuntreactie") return json(werfpuntReactie(body));   // werfpunt (script 044): reactie van BROS → mail aan de toegewezen aannemer   // werfpunt (script 043): antwoord van BROS aan de aannemer of klant die het meldde   // vragen beantwoorden (script 042): mail met het antwoord aan de aannemer of klant   // afspraken ter plaatse (script 041): Google Agenda van brosburo + mail met agendabestand aan de deelnemers
     return json({ ok: false, error: "Onbekende actie." });
   } catch (err) {
@@ -2048,6 +2049,33 @@ function werfpuntReactie(body) {
   portaalMail(email, "Reactie van BROS: " + nr + " " + (v.titel || ""), "Beste " + (c.contactpersoon || c.naam || "") + ",\n\nBROS reageerde op werfpunt " + nr + " " + (v.titel || "") + ":\n\n" + tekst + "\n\n" + url + "\n\n" + wie.name + " — BROS", html);
   return { ok: true, naar: email };
 }
+/** 1.97 (script 085): een vraag of klacht werd als werfpunt aan een aannemer doorgegeven (Planbord › Voorstellen) → één mail aan hem,
+ *  met het punt, de deadline en de knop naar zijn portaal (daar meldt hij het opgelost, met een foto). Enkel een teamlogin. */
+function werfpuntDoorgeven(body) {
+  const wie = caller(body.token, false);
+  const v = (pbAdmin("/rest/v1/vaststellingen?id=eq." + uuid(body.id) + "&select=id,nr,titel,omschrijving,ruimte,deadline,status,project_id,contact_id,prioriteit", "get") || [])[0];
+  if (!v) return { ok: false, error: "Werfpunt niet gevonden." };
+  if (!v.contact_id || v.status !== "open") return { ok: true, naar: "", waarschuwing: "niet (meer) open bij een aannemer — niet gemaild" };
+  const c = (pbAdmin("/rest/v1/contacten?id=eq." + v.contact_id + "&select=naam,contactpersoon,email,soort,taal", "get") || [])[0] || {};
+  const email = String(c.email || "").trim();
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return { ok: true, naar: "", waarschuwing: "geen e-mailadres gekend bij de aannemer — enkel in zijn portaal" };
+  if (!eenmalig("werfpuntdoorgeven:" + v.id, 21600)) return { ok: true, naar: "" };
+  const p = (pbAdmin("/rest/v1/projecten?id=eq." + v.project_id + "&select=nummer,klant,naam,adres,postcode,gemeente", "get") || [])[0] || {};
+  const nr = "V-" + ("00" + (v.nr || 0)).slice(-3); const naam = c.contactpersoon || c.naam || "";
+  const werf = [p.adres, [p.postcode, p.gemeente].filter(Boolean).join(" ")].filter(x => String(x || "").trim()).join(", ");
+  const regels = [["Werfpunt", nr + " · " + (v.titel || "")], ["Werf", (p.nummer ? p.nummer + " · " : "") + (werf || projAan(p))], v.ruimte ? ["Ruimte", v.ruimte] : null,
+    v.deadline ? ["Op te lossen tegen", nsDatum(v.deadline)] : null, v.prioriteit === "hoog" ? ["Prioriteit", "dringend"] : null].filter(Boolean);
+  const html = "<div style=\"font-family:Helvetica,Arial,sans-serif;font-size:15px;line-height:1.5;color:#1B1E1C;max-width:640px\"><p>Beste " + H(naam) + ",</p>"
+    + "<p>BROS vraagt je dit punt op te lossen:</p><table style=\"border-collapse:collapse;margin:8px 0 12px;font-size:14px\">" + regels.map(r => "<tr><td style=\"padding:4px 14px 4px 0;color:#767D78\">" + H(r[0]) + "</td><td style=\"padding:4px 0\"><b>" + H(r[1]) + "</b></td></tr>").join("") + "</table>"
+    + (v.omschrijving ? "<p style=\"padding:8px 12px;border-left:3px solid #DAD8D0;white-space:pre-line\">" + H(String(v.omschrijving).slice(0, 2000)) + "</p>" : "")
+    + "<p>Is het in orde, meld het dan in je portaal als opgelost, met een foto. BROS kijkt het daarna na.</p>"
+    + "<p style=\"margin:24px 0\"><a href=\"" + PORTAAL.URL_AANNEMER + "\" style=\"background:#1B1E1C;color:#fff;text-decoration:none;padding:12px 20px;border-radius:8px;font-weight:600;display:inline-block\">Naar je portaal</a></p><p>" + H(wie.name) + " — BROS</p></div>";
+  const tekst = "Beste " + naam + ",\n\nBROS vraagt je dit punt op te lossen:\n" + regels.map(r => r[0] + ": " + r[1]).join("\n") + (v.omschrijving ? "\n\n" + String(v.omschrijving).slice(0, 2000) : "")
+    + "\n\nIs het in orde, meld het dan in je portaal als opgelost, met een foto:\n" + PORTAAL.URL_AANNEMER + "\n\n" + wie.name + " — BROS";
+  try { portaalMail(email, "Werfpunt " + nr + ": " + (v.titel || "") + (p.nummer ? " · " + p.nummer : ""), tekst, html); }
+  catch (e) { CacheService.getScriptCache().remove("q:1:werfpuntdoorgeven:" + v.id); throw e; }
+  return { ok: true, naar: email };
+}
 /** Verslag gedeeld met de klant: mail met het verslag en de actiepunten naar de klanten met portaal-toegang. */
 function notitieMail(body) {
   const wie = caller(body.token, false);
@@ -2451,9 +2479,9 @@ const BACKUP_TABELLEN = ["profiles", "tarieven", "fasen", "standaardtaken", "pro
   "taak_voorstellen", "assistent_gesprekken", "assistent_berichten", "prijsaanvragen", "prijsaanvraag_regels", "prijsvragen", "prijsvraag_gunningen", "tekenplannen", "plan_objecten", "plan_versies", "plan_symbolen",
   "aannemer_meetstaten", "aannemer_meetstaat_posten", "keuzes", "keuze_opties", "meerwerk_aanvragen", "werf_fotos", "werf_updates", "woningdossier",
   "aannemer_facturen", "aannemer_hulp", "betaalherinneringen", "fin_plan", "fin_vaste_kosten", "fin_instellingen",
-  "vergaderingen", "verwerkingen", "vergadering_uitvoer", "vergadering_punten", "vergadering_feedback", "verwerker_status", "ms_raming", "document_aannemers", "goedkeuring_aannemers", "naservice_punten", "naservice_gebeurtenissen", "project_arbeiders", "werk_uren", "kastickets", "opleveringen", "oplevering_documenten", "oplevering_log", "vordering_betalingen", "klant_tevredenheid", "werk_dagen", "vennootschappen"];   // 1.95 (script 083) · 1.87 (script 076) · 1.86 (script 075) · 1.85 (script 074) · 1.49 (script 047), 1.50 (048), 1.52 (049), 1.54 (051), 1.55 (052), 1.56 (053)
-const BACKUP_OPTIONEEL = ["aannemer_facturen", "aannemer_hulp", "betaalherinneringen", "fin_plan", "fin_vaste_kosten", "fin_instellingen", "vergaderingen", "verwerkingen", "vergadering_uitvoer", "vergadering_punten", "vergadering_feedback", "verwerker_status", "ms_raming", "document_aannemers", "goedkeuring_aannemers", "naservice_punten", "naservice_gebeurtenissen", "project_arbeiders", "werk_uren", "kastickets", "opleveringen", "oplevering_documenten", "oplevering_log", "vordering_betalingen", "klant_tevredenheid", "werk_dagen", "vennootschappen"];   // bestaan pas na script 047/049: ontbreken is dan geen back-upfout
-const BACKUP_ORDE = { fasen: "nr", loten: "nr", tarieven: "user_id", instellingen: "key", klant_timing: "project_id,fase_nr", prijsvraag_gunningen: "prijsvraag_id,post_id", meetstaat_prijzen: "post_id", plan_symbolen: "code", verwerker_status: "naam", document_aannemers: "document_id,contact_id", werk_dagen: "user_id,datum", vennootschappen: "code" };
+  "vergaderingen", "verwerkingen", "vergadering_uitvoer", "vergadering_punten", "vergadering_feedback", "verwerker_status", "ms_raming", "document_aannemers", "goedkeuring_aannemers", "naservice_punten", "naservice_gebeurtenissen", "project_arbeiders", "werk_uren", "kastickets", "opleveringen", "oplevering_documenten", "oplevering_log", "vordering_betalingen", "klant_tevredenheid", "werk_dagen", "vennootschappen", "project_lot_vennootschap"];   // 1.96 (script 084) · 1.95 (script 083) · 1.87 (script 076) · 1.86 (script 075) · 1.85 (script 074) · 1.49 (script 047), 1.50 (048), 1.52 (049), 1.54 (051), 1.55 (052), 1.56 (053)
+const BACKUP_OPTIONEEL = ["aannemer_facturen", "aannemer_hulp", "betaalherinneringen", "fin_plan", "fin_vaste_kosten", "fin_instellingen", "vergaderingen", "verwerkingen", "vergadering_uitvoer", "vergadering_punten", "vergadering_feedback", "verwerker_status", "ms_raming", "document_aannemers", "goedkeuring_aannemers", "naservice_punten", "naservice_gebeurtenissen", "project_arbeiders", "werk_uren", "kastickets", "opleveringen", "oplevering_documenten", "oplevering_log", "vordering_betalingen", "klant_tevredenheid", "werk_dagen", "vennootschappen", "project_lot_vennootschap"];   // bestaan pas na script 047/049: ontbreken is dan geen back-upfout
+const BACKUP_ORDE = { fasen: "nr", loten: "nr", tarieven: "user_id", instellingen: "key", klant_timing: "project_id,fase_nr", prijsvraag_gunningen: "prijsvraag_id,post_id", meetstaat_prijzen: "post_id", plan_symbolen: "code", verwerker_status: "naam", document_aannemers: "document_id,contact_id", werk_dagen: "user_id,datum", vennootschappen: "code", project_lot_vennootschap: "project_id,lot" };
 function onderhoud(volledig) {
   const cache = CacheService.getScriptCache();
   if (!cache.get("hartslag")) { cache.put("hartslag", "1", 3000); try { hartslag(); } catch (e) { Logger.log("Hartslag: " + e); } try { triggersHerstellen(); } catch (e) { Logger.log("Triggers: " + e); } }
@@ -2761,7 +2789,7 @@ function yukiZoeklijst(dagen) {
   const d = Math.min(400, Math.max(120, Number(dagen) || 120));   // 1.56.3: archiefInhalen vraagt eenmalig tot 400 dagen terug
   const vandaag = brusselsDag(); const grens = Utilities.formatDate(new Date(Date.now() - d * 86400000), "Europe/Brussels", "yyyy-MM-dd");
   const alle = props.getProperties(); Object.keys(alle).filter(k => k.indexOf("YZ_") === 0).forEach(k => { let d = ""; try { d = JSON.parse(alle[k]).d; } catch (e) { } if (!d || dagenTussen(d, vandaag) > 30) { try { props.deleteProperty(k); } catch (e) { } } });
-  let rijen = []; try { rijen = pbAdmin("/rest/v1/vorderingen?status=in.(verzonden,betaald)&factuurnummer=neq.&factuur_document=is.null&datum=gte." + grens + "&select=factuurnummer,datum&order=datum.desc&limit=" + (d > 120 ? 80 : 30), "get") || []; } catch (e) { return []; }
+  let rijen = []; try { rijen = pbAdmin("/rest/v1/vorderingen?status=in.(verzonden,betaald)&factuurnummer=neq.&factuur_document=is.null" + vnBros() + "&datum=gte." + grens + "&select=factuurnummer,datum&order=datum.desc&limit=" + (d > 120 ? 80 : 30), "get") || []; } catch (e) { return []; }
   const wacht = yukiPdfWachtNummers();   // 1.67: de pdf staat al klaar in het Planbord (één klik): niet opnieuw zoeken
   return rijen.filter(v => v.datum && dagenTussen(v.datum, vandaag) >= DEBITEUREN.MAIL_ZOEKEN_NA_DAGEN).map(v => String(v.factuurnummer).trim())
     .filter(nr => { if (!nr || wacht.has(nr)) return false; const z = yukiZoekResultaat(nr); return !z || dagenTussen(z.d, vandaag) >= 7 || (String(z.r).indexOf(YUKI_GEEN_MAP) >= 0 && dagenTussen(z.d, vandaag) >= 1); });   // geen Drive-map: hooguit dagelijks opnieuw (de pdf gaat dan naar het Planbord)
@@ -2775,7 +2803,7 @@ function yukiZoekResultaat(nr, r) {
 /** Pdf en betaalgegevens van een gevonden Yuki-mail bij een factuur zonder pdf zetten — enkel als bedrag, factuurnummer en rekening kloppen. */
 function yukiPdfAanvullen(f) {
   const nr = f.factuurnummer;
-  const v = (pbAdmin("/rest/v1/vorderingen?factuurnummer=eq." + encodeURIComponent(nr) + "&status=in.(verzonden,betaald)&select=id,project_id,nr,factuurnummer,datum,bedrag_excl,btw_bedrag,mededeling,vervaldag,factuur_document&limit=2", "get") || []);
+  const v = (pbAdmin("/rest/v1/vorderingen?factuurnummer=eq." + encodeURIComponent(nr) + vnBros() + "&status=in.(verzonden,betaald)&select=id,project_id,nr,factuurnummer,datum,bedrag_excl,btw_bedrag,mededeling,vervaldag,factuur_document&limit=2", "get") || []);
   if (v.length !== 1) return v.length ? "meerdere facturen met dit nummer" : "geen factuur met dit nummer";
   const r = v[0]; if (r.factuur_document && r.mededeling && r.vervaldag) return "al in orde";
   const incl = Number(r.bedrag_excl || 0) + Number(r.btw_bedrag || 0); const melden = (res, reden) => { if (meldEenmaal("afw-" + nr, 7)) yukiRapportBewaren([{ factuurnummer: nr, klant: f.klant, totaal_incl: f.totaal_incl || 0, resultaat: "niet aangevuld", reden: reden }]); return yukiZoekResultaat(nr, res); };
@@ -2808,6 +2836,17 @@ const DEBITEUREN = { VAN_UUR: 8, H1: 3, H2: 7, MELDING_NA_H2: 7, OPGEMAAKT_DAGEN
   YUKI_URLS: ["https://api.yukiworks.be/ws/Accounting.asmx", "https://api.yukiworks.nl/ws/Accounting.asmx"], YUKI_NS: "http://www.theyukicompany.com/" };
 const brusselsDag = (d) => Utilities.formatDate(d ? new Date(d) : new Date(), "Europe/Brussels", "yyyy-MM-dd");
 const dagenTussen = (a, b) => Math.round((new Date(b + "T12:00:00Z").getTime() - new Date(a + "T12:00:00Z").getTime()) / 86400000);
+/* 1.96 (script 084): Yuki per vennootschap. BROS gebruikt de scripteigenschappen YUKI_… (zoals vroeger); een andere
+   vennootschap YUKI_<CODE>_… — voor BIGr: YUKI_BIGR_API_KEY (toegangscode van de Yuki-webservice van BIGr), optioneel
+   YUKI_BIGR_ADMIN_NAAM of YUKI_BIGR_ADMIN_ID, en YUKI_BIGR_FACTUUR_ADMIN_ID om facturen echt naar Yuki te sturen.
+   Btw-codes, omzetrekening, betaaltermijn en de tekst bij 6 %: eerst YUKI_BIGR_…, anders die van BROS.
+   De verwerking van de Yuki-mails ("Factuur van BROS") blijft voor BROS; een BIGr-factuurnummer vul je in bij de vordering. */
+function ykVn(vn) { const c = String(vn || "bros").toLowerCase(); return /^[a-z0-9_]{2,20}$/.test(c) ? c : "bros"; }
+function ykNaam(vn, naam) { const c = ykVn(vn); return c === "bros" ? "YUKI_" + naam : "YUKI_" + c.toUpperCase() + "_" + naam; }
+function ykProp(vn, naam, ookBros) { const props = PropertiesService.getScriptProperties(); const v = props.getProperty(ykNaam(vn, naam)); return v || (ookBros ? props.getProperty("YUKI_" + naam) : v); }
+let vn84Memo = null;   // bestaat vorderingen.vennootschap (script 084)? één keer per uitvoering nakijken
+function vn84() { if (vn84Memo === null) { try { pbAdmin("/rest/v1/vorderingen?select=vennootschap&limit=1", "get"); vn84Memo = true; } catch (e) { vn84Memo = false; } } return vn84Memo; }
+function vnBros() { return vn84() ? "&vennootschap=eq.bros" : ""; }   // de Yuki-mails ("Factuur van BROS") gaan enkel over BROS
 function yukiSoap(methode, params, url) {
   url = url || PropertiesService.getScriptProperties().getProperty("YUKI_API_URL") || DEBITEUREN.YUKI_URLS[0];
   const x = (s) => String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -2836,28 +2875,30 @@ function yukiParams(methode, standaard) {
   cache.put("WSDL_MIS_" + methode, "1", 21600);
   return standaard;
 }
-function yukiApiSessie() {
-  const props = PropertiesService.getScriptProperties(); const key = props.getProperty("YUKI_API_KEY");
+function yukiApiSessie(vn) {
+  vn = ykVn(vn); const props = PropertiesService.getScriptProperties(); const key = props.getProperty(ykNaam(vn, "API_KEY"));
   if (!key) return null;
-  const cache = CacheService.getScriptCache(); let sid = cache.get("YUKI_SID");
+  const urlNaam = ykNaam(vn, "API_URL"), sidNaam = vn === "bros" ? "YUKI_SID" : "YUKI_SID_" + vn.toUpperCase();
+  const cache = CacheService.getScriptCache(); let sid = cache.get(sidNaam);
   if (!sid) {
     let fout = null;
-    const urls = props.getProperty("YUKI_API_URL") ? [props.getProperty("YUKI_API_URL")] : DEBITEUREN.YUKI_URLS;
-    for (const u of urls) { try { sid = yukiSoap("Authenticate", [["accessKey", key]], u).trim(); if (sid) { if (!props.getProperty("YUKI_API_URL")) props.setProperty("YUKI_API_URL", u); break; } } catch (e) { fout = e; } }
-    if (!sid) throw new Error("Yuki: aanmelden met YUKI_API_KEY lukte niet" + (fout ? " (" + fout.message + ")" : "") + ".");
-    cache.put("YUKI_SID", sid, 1200);
+    const urls = props.getProperty(urlNaam) ? [props.getProperty(urlNaam)] : DEBITEUREN.YUKI_URLS;
+    for (const u of urls) { try { sid = yukiSoap("Authenticate", [["accessKey", key]], u).trim(); if (sid) { if (!props.getProperty(urlNaam)) props.setProperty(urlNaam, u); break; } } catch (e) { fout = e; } }
+    if (!sid) throw new Error("Yuki: aanmelden met " + ykNaam(vn, "API_KEY") + " lukte niet" + (fout ? " (" + fout.message + ")" : "") + ".");
+    cache.put(sidNaam, sid, 1200);
   }
-  let admin = props.getProperty("YUKI_ADMIN_ID");
+  const url = props.getProperty(urlNaam) || DEBITEUREN.YUKI_URLS[0];
+  let admin = props.getProperty(ykNaam(vn, "ADMIN_ID"));
   if (!admin) {
-    const xml = yukiSoap("Administrations", [["sessionID", sid]]);
+    const xml = yukiSoap("Administrations", [["sessionID", sid]], url);
     const lijst = []; const re = /<(?:\w+:)?Administration\b[^>]*\bID="([^"]+)"[^>]*>([\s\S]*?)<\/(?:\w+:)?Administration>/g; let m;
     while ((m = re.exec(xml))) lijst.push({ id: m[1], naam: ((m[2].match(/<(?:\w+:)?Name>([\s\S]*?)<\/(?:\w+:)?Name>/) || [])[1] || "").trim() });
-    const wil = (props.getProperty("YUKI_ADMIN_NAAM") || "").toLowerCase();
+    const wil = (props.getProperty(ykNaam(vn, "ADMIN_NAAM")) || "").toLowerCase();
     const keuze = wil ? lijst.filter(a => a.naam.toLowerCase().indexOf(wil) >= 0) : lijst;
-    if (keuze.length !== 1) throw new Error("Yuki: " + lijst.length + " administratie(s) gevonden (" + lijst.map(a => a.naam).join(", ") + ") — zet de scripteigenschap YUKI_ADMIN_NAAM (of YUKI_ADMIN_ID).");
-    admin = keuze[0].id; props.setProperty("YUKI_ADMIN_ID", admin);
+    if (keuze.length !== 1) throw new Error("Yuki: " + lijst.length + " administratie(s) gevonden (" + lijst.map(a => a.naam).join(", ") + ") — zet de scripteigenschap " + ykNaam(vn, "ADMIN_NAAM") + " (of " + ykNaam(vn, "ADMIN_ID") + ").");
+    admin = keuze[0].id; props.setProperty(ykNaam(vn, "ADMIN_ID"), admin);
   }
-  return { sid: sid, admin: admin };
+  return { sid: sid, admin: admin, url: url, vn: vn, sidNaam: sidNaam };
 }
 /* =====================================================================
    1.73 — Rechtstreeks factureren in Yuki (Sales-webservice, ProcessSalesInvoices).
@@ -2875,14 +2916,14 @@ function yukiApiSessie() {
    ===================================================================== */
 const YUKI_BTW_STANDAARD = { 21: "1", 12: "21", 6: "2" };   // VATType per btw-tarief (Yuki Support België, 17/11/2026)
 const YUKI_TEKST_6 = "Btw-tarief: Bij gebrek aan schriftelijke betwisting binnen een termijn van één maand vanaf de ontvangst van de factuur, wordt de klant geacht te erkennen dat (1) de werken worden verricht aan een woning waarvan de eerste ingebruikneming heeft plaatsgevonden in een kalenderjaar dat ten minste tien jaar voorafgaat aan de datum van de eerste factuur met betrekking tot die werken, (2) de woning, na uitvoering van die werken, uitsluitend of hoofdzakelijk als privéwoning wordt gebruikt en (3) de werken worden verstrekt en gefactureerd aan een eindverbruiker. Wanneer minstens één van die voorwaarden niet is voldaan, zal het normale btw-tarief van 21 pct. van toepassing zijn en is de afnemer ten aanzien van die voorwaarden aansprakelijk voor de betaling van de verschuldigde belasting, interesten en geldboeten.";
-function yukiSalesUrl() {
-  const props = PropertiesService.getScriptProperties();
-  return props.getProperty("YUKI_SALES_URL") || String(props.getProperty("YUKI_API_URL") || DEBITEUREN.YUKI_URLS[0]).replace(/Accounting\.asmx$/i, "Sales.asmx");
+function yukiSalesUrl(vn) {
+  return ykProp(vn, "SALES_URL") || String(ykProp(vn, "API_URL") || PropertiesService.getScriptProperties().getProperty("YUKI_API_URL") || DEBITEUREN.YUKI_URLS[0]).replace(/Accounting\.asmx$/i, "Sales.asmx");
 }
-function yukiSalesSessie() {
-  const key = PropertiesService.getScriptProperties().getProperty("YUKI_API_KEY"); if (!key) throw new Error("Yuki: scripteigenschap YUKI_API_KEY ontbreekt.");
-  const cache = CacheService.getScriptCache(); let sid = cache.get("YUKI_SID_SALES");
-  if (!sid) { sid = yukiSoap("Authenticate", [["accessKey", key]], yukiSalesUrl()).trim(); if (!sid) throw new Error("Yuki: aanmelden op de Sales-webservice lukte niet."); cache.put("YUKI_SID_SALES", sid, 1200); }
+function yukiSalesSessie(vn) {
+  vn = ykVn(vn); const key = ykProp(vn, "API_KEY"); if (!key) throw new Error("Yuki: scripteigenschap " + ykNaam(vn, "API_KEY") + " ontbreekt.");
+  const naam = vn === "bros" ? "YUKI_SID_SALES" : "YUKI_SID_SALES_" + vn.toUpperCase();
+  const cache = CacheService.getScriptCache(); let sid = cache.get(naam);
+  if (!sid) { sid = yukiSoap("Authenticate", [["accessKey", key]], yukiSalesUrl(vn)).trim(); if (!sid) throw new Error("Yuki: aanmelden op de Sales-webservice lukte niet."); cache.put(naam, sid, 1200); }
   return sid;
 }
 function yukiFactuurXml(o) {
@@ -2905,6 +2946,7 @@ function yukiFactuur(body) {
   if (!v) return { ok: false, error: "Vordering niet gevonden." };
   if (v.status !== "opgemaakt" || !v.vast_op || v.bedrag_excl == null || v.btw_bedrag == null) return { ok: false, error: "Enkel een vordering op \"Op te maken\" die klaar staat voor Yuki (vastgezet) kan naar Yuki." };
   if (v.yuki_verstuurd_op) return { ok: false, error: "Deze vordering werd al naar Yuki gestuurd (" + brusselsDag(v.yuki_verstuurd_op) + ")." };
+  const vn = ykVn(v.vennootschap); const vnNaam = vn === "bros" ? "BROS" : (((pbAdmin("/rest/v1/vennootschappen?code=eq." + vn + "&select=naam", "get") || [])[0] || {}).naam || vn.toUpperCase());   // 1.96 (script 084)
   const p = (pbAdmin("/rest/v1/projecten?id=eq." + v.project_id + "&select=nummer,klant,naam,bedrijf,btw_nummer,adres,postcode,gemeente,email1,factuur_email1", "get") || [])[0] || {};
   const regels = (Array.isArray(body.regels) ? body.regels : []).slice(0, 6).map(r => ({ tarief: Number(r && r.tarief), excl: Math.round(Number(r && r.excl) * 100) / 100 }));
   if (!regels.length || regels.some(r => [0, 6, 12, 21].indexOf(r.tarief) < 0 || !isFinite(r.excl))) return { ok: false, error: "Ongeldige factuurregels." };
@@ -2912,35 +2954,36 @@ function yukiFactuur(body) {
   if (Math.abs(som - Number(v.bedrag_excl)) > 0.011) return { ok: false, error: "De regels (€ " + som.toFixed(2) + ") komen niet overeen met het vastgezette bedrag (€ " + Number(v.bedrag_excl).toFixed(2) + ") — herlaad het Planbord." };
   if (Math.abs(btw - Number(v.btw_bedrag)) > 0.05) return { ok: false, error: "De btw (€ " + btw.toFixed(2) + ") komt niet overeen met de vastgezette btw (€ " + Number(v.btw_bedrag).toFixed(2) + ")." };
   const oms = String(body.omschrijving || "Factuur").replace(/[\r\n]+/g, " ").slice(0, 200);
-  const datum = brusselsDag(); const termijn = Math.max(0, Math.min(90, Number(props.getProperty("YUKI_BETAALTERMIJN") || 15)));
+  const datum = brusselsDag(); const termijn = Math.max(0, Math.min(90, Number(ykProp(vn, "BETAALTERMIJN", true) || 15)));
   const vervaldag = brusselsDag(new Date(new Date(datum + "T12:00:00Z").getTime() + termijn * 86400000));
   const w = [];
-  const lijnen = regels.map(r => ({ tarief: r.tarief, excl: r.excl, omschrijving: regels.length > 1 ? oms.slice(0, 180) + " — " + r.tarief + " % btw" : oms, ref: "PB-" + (p.nummer || "") + "-" + r.tarief, btwcode: props.getProperty("YUKI_BTW_" + r.tarief) || YUKI_BTW_STANDAARD[r.tarief] || "" }));
-  lijnen.filter(r => !r.btwcode).forEach(r => w.push("Btw-code voor " + r.tarief + " % ontbreekt (verlegde btw / medecontractant): vraag dnf de juiste code en zet ze als scripteigenschap YUKI_BTW_" + r.tarief + "."));
+  const lijnen = regels.map(r => ({ tarief: r.tarief, excl: r.excl, omschrijving: regels.length > 1 ? oms.slice(0, 180) + " — " + r.tarief + " % btw" : oms, ref: "PB-" + (p.nummer || "") + "-" + r.tarief, btwcode: ykProp(vn, "BTW_" + r.tarief, true) || YUKI_BTW_STANDAARD[r.tarief] || "" }));
+  lijnen.filter(r => !r.btwcode).forEach(r => w.push("Btw-code voor " + r.tarief + " % ontbreekt (verlegde btw / medecontractant): vraag dnf de juiste code en zet ze als scripteigenschap " + ykNaam(vn, "BTW_" + r.tarief) + "."));
   if (!p.adres || !p.postcode || !p.gemeente) w.push("Het project heeft geen volledig adres: Yuki gebruikt dan het adres dat al bij de klant staat (of geen).");
   w.push("Zonder klantcode zoekt Yuki de klant op naam (\"" + String(p.bedrijf || p.klant || "").trim() + "\"); bestaat die niet exact zo, dan maakt Yuki een nieuwe klant aan. Kijk de klant na bij Te verzenden; een dubbele klant kan dnf samenvoegen.");
   const zes = regels.some(r => r.tarief === 6);   // 1.79: wettelijke vermelding bij 6 % (tekst van dnf)
-  const opmerking = [p.nummer ? "Project " + p.nummer : "", zes ? (props.getProperty("YUKI_TEKST_6") || YUKI_TEKST_6) : ""].filter(Boolean).join("\n\n");
+  const opmerking = [p.nummer ? "Project " + p.nummer : "", zes ? (ykProp(vn, "TEKST_6", true) || YUKI_TEKST_6) : ""].filter(Boolean).join("\n\n");
   const o = { onderwerp: oms, datum, vervaldag, opmerking: opmerking, klantcode: "", klant: String(p.bedrijf || p.klant || "").trim(), bedrijf: !!String(p.bedrijf || "").trim(),
-    adres: p.adres || "", postcode: p.postcode || "", gemeente: p.gemeente || "", email: p.factuur_email1 ? "" : (p.email1 || ""), btwnr: p.btw_nummer || "", regels: lijnen, rekening: props.getProperty("YUKI_OMZET_REKENING") || "700000" };
+    adres: p.adres || "", postcode: p.postcode || "", gemeente: p.gemeente || "", email: p.factuur_email1 ? "" : (p.email1 || ""), btwnr: p.btw_nummer || "", regels: lijnen, rekening: ykProp(vn, "OMZET_REKENING", true) || "700000" };
   const xml = yukiFactuurXml(o);
-  const uit = { regels: lijnen, klant: o.klant, klantcode: o.klantcode, datum, vervaldag, opmerking: o.opmerking, rekening: o.rekening, waarschuwingen: w, xml };
-  const admin = props.getProperty("YUKI_FACTUUR_ADMIN_ID");
+  const uit = { regels: lijnen, klant: o.klant, klantcode: o.klantcode, datum, vervaldag, opmerking: o.opmerking, rekening: o.rekening, waarschuwingen: w, xml, vennootschap: vnNaam };
+  const admin = ykProp(vn, "FACTUUR_ADMIN_ID");
+  if (!admin && vn !== "bros") w.unshift("Proef: voor " + vnNaam + " staat de scripteigenschap " + ykNaam(vn, "FACTUUR_ADMIN_ID") + " nog niet — er ging niets naar Yuki.");
   if (!admin) return Object.assign({ ok: true, proef: true }, uit);
   if (lijnen.some(r => !r.btwcode)) return { ok: false, error: w[0] };
   if (!eenmalig("yukifactuur:" + vid, 600)) return { ok: false, error: "Deze vordering werd net al doorgestuurd — wacht even." };
-  const res = yukiSoap("ProcessSalesInvoices", [["sessionId", yukiSalesSessie()], ["administrationId", admin], ["xmlDoc", xml, true]], yukiSalesUrl());
+  const res = yukiSoap("ProcessSalesInvoices", [["sessionId", yukiSalesSessie(vn)], ["administrationId", admin], ["xmlDoc", xml, true]], yukiSalesUrl(vn));
   const veld = (n) => ((res.match(new RegExp("<(?:\\w+:)?" + n + "\\b[^>]*>([\\s\\S]*?)</(?:\\w+:)?" + n + ">")) || [])[1] || "").trim();
   const gelukt = Number(veld("TotalSucceeded") || 0) >= 1 && veld("Succeeded") !== "false";
   const bericht = (veld("Message") || "").slice(0, 300);
   if (!gelukt) return { ok: false, error: bericht || "Yuki maakte de factuur niet aan." };
   pbAdmin("/rest/v1/vorderingen?id=eq." + vid, "patch", { yuki_verstuurd_op: new Date().toISOString(), yuki_bericht: bericht || "aangemaakt bij Te verzenden" });
-  return { ok: true, bericht: bericht };
+  return { ok: true, bericht: bericht, vennootschap: vnNaam };
 }
 /** Openstaand in Yuki voor één factuurnummer. { open: bedrag } of { open: 0 } (niets openstaand) of { onbekend: reden }. Werpt een fout bij een onleesbaar antwoord. */
 function yukiOpen(s, nr) {
   const namen = yukiParams("CheckOutstandingItemAdmin", ["sessionID", "administrationID", "Reference"]);
-  const xml = yukiSoap("CheckOutstandingItemAdmin", [[namen[0], s.sid], [namen[1], s.admin], [namen[2], nr]]);
+  const xml = yukiSoap("CheckOutstandingItemAdmin", [[namen[0], s.sid], [namen[1], s.admin], [namen[2], nr]], s.url);
   const items = []; const re = /<(?:\w+:)?Item\b[^>]*>([\s\S]*?)<\/(?:\w+:)?Item>/g; let m;
   const veld = (b, n) => ((b.match(new RegExp("<(?:\\w+:)?" + n + "\\b[^>]*>([\\s\\S]*?)</(?:\\w+:)?" + n + ">")) || [])[1] || "").trim();
   while ((m = re.exec(xml))) {
@@ -2957,11 +3000,13 @@ function yukiOpen(s, nr) {
   return { open: Math.round(eigen.reduce((t, i) => t + i.open, 0) * 100) / 100 };
 }
 /** Eénmalig in de editor: verbinding met Yuki testen. Verandert NIETS — toont voor de laatste verzonden facturen wat Yuki teruggeeft. */
-function yukiApiTest() {
-  CacheService.getScriptCache().remove("YUKI_SID"); PropertiesService.getScriptProperties().deleteProperty("YUKI_P_CheckOutstandingItemAdmin");
-  const s = yukiApiSessie(); if (!s) throw new Error("Zet eerst de scripteigenschap YUKI_API_KEY (Yuki-webservice-toegangscode).");
-  Logger.log("Aangemeld bij Yuki (" + PropertiesService.getScriptProperties().getProperty("YUKI_API_URL") + ") — administratie " + s.admin + " · parameters: " + yukiParams("CheckOutstandingItemAdmin", ["sessionID", "administrationID", "Reference"]).join(", "));
-  const vs = pbAdmin("/rest/v1/vorderingen?status=in.(verzonden,betaald)&factuurnummer=neq.&select=factuurnummer,status,bedrag_excl,btw_bedrag,vervaldag&order=datum.desc.nullslast&limit=8", "get") || [];
+function yukiApiTestBigr() { yukiApiTest("bigr"); }   // 1.96: de Yuki-koppeling van BIGr testen (YUKI_BIGR_API_KEY)
+function yukiApiTest(vn) {
+  vn = ykVn(typeof vn === "string" ? vn : "bros");
+  CacheService.getScriptCache().remove(vn === "bros" ? "YUKI_SID" : "YUKI_SID_" + vn.toUpperCase()); PropertiesService.getScriptProperties().deleteProperty("YUKI_P_CheckOutstandingItemAdmin");
+  const s = yukiApiSessie(vn); if (!s) throw new Error("Zet eerst de scripteigenschap " + ykNaam(vn, "API_KEY") + " (Yuki-webservice-toegangscode).");
+  Logger.log("Aangemeld bij Yuki (" + s.url + ") — " + vn.toUpperCase() + ", administratie " + s.admin + " · parameters: " + yukiParams("CheckOutstandingItemAdmin", ["sessionID", "administrationID", "Reference"]).join(", "));
+  const vs = pbAdmin("/rest/v1/vorderingen?status=in.(verzonden,betaald)&factuurnummer=neq.&select=factuurnummer,status,bedrag_excl,btw_bedrag,vervaldag" + (vn84() ? "&vennootschap=eq." + vn : "") + "&order=datum.desc.nullslast&limit=8", "get") || [];
   vs.forEach(v => { try { const r = yukiOpen(s, String(v.factuurnummer).trim()); Logger.log("Factuur " + v.factuurnummer + " (Planbord: " + v.status + ") → Yuki: " + (r.onbekend ? r.onbekend : r.open > 0.01 ? "open € " + r.open.toFixed(2) : "niets openstaand")); } catch (e) { Logger.log("Factuur " + v.factuurnummer + ": " + e.message); } });
   Logger.log("Klopt dit (openstaande facturen tonen een bedrag, betaalde 'niets openstaand')? Dan draait de opvolging vanaf nu elke werkdag vanzelf.");
 }
@@ -2978,9 +3023,12 @@ function meldOpruimen() {   // eens per dag: oude meldsleutels (> 45 dagen) weg
   Object.keys(alle).filter(k => k.indexOf("DEBM_") === 0 && dagenTussen(alle[k], vandaag) > 45).forEach(k => { try { props.deleteProperty(k); } catch (e) { } });
 }
 function yukiBetalingen(rapport) {
-  let s; try { s = yukiApiSessie(); } catch (e) { if (meldEenmaal("yuki-sessie", 3)) rapport.aandacht.push("Yuki-webservice: " + e.message); return; }
-  if (!s) { rapport.geenYuki = true; return; }
-  const vs = (pbAdmin("/rest/v1/vorderingen?status=eq.verzonden&factuurnummer=neq.&select=id,project_id,nr,factuurnummer,datum,bedrag_excl,btw_bedrag,open_bedrag,yuki_open_op,yuki_niet_open_sinds,yuki_gecheckt_op&order=yuki_gecheckt_op.asc.nullsfirst&limit=300", "get") || [])
+  // 1.96 (script 084): per vennootschap een eigen Yuki-sessie; zonder sleutel voor die vennootschap: die facturen overslaan
+  const sessies = {}; const sessie = (vn) => { vn = ykVn(vn); if (vn in sessies) return sessies[vn];
+    try { sessies[vn] = yukiApiSessie(vn); } catch (e) { sessies[vn] = null; if (meldEenmaal("yuki-sessie" + (vn === "bros" ? "" : "-" + vn), 3)) rapport.aandacht.push("Yuki-webservice" + (vn === "bros" ? "" : " (" + vn.toUpperCase() + ")") + ": " + e.message); }
+    if (!sessies[vn] && vn === "bros") rapport.geenYuki = true; return sessies[vn]; };
+  if (!sessie("bros") && !vn84()) return;
+  const vs = (pbAdmin("/rest/v1/vorderingen?status=eq.verzonden&factuurnummer=neq.&select=id,project_id,nr,factuurnummer,datum,bedrag_excl,btw_bedrag,open_bedrag,yuki_open_op,yuki_niet_open_sinds,yuki_gecheckt_op" + (vn84() ? ",vennootschap" : "") + "&order=yuki_gecheckt_op.asc.nullsfirst&limit=300", "get") || [])
     .filter(v => Number(v.bedrag_excl || 0) > 0);   // creditnota's niet opvolgen
   const t0 = Date.now(), nu = new Date().toISOString(), vandaag = brusselsDag(); let fouten = 0;
   const naarBetaald = [];
@@ -2991,7 +3039,8 @@ function yukiBetalingen(rapport) {
   for (const v of vs) {
     if (Date.now() - t0 > 120000 || fouten >= 3) break;   // tijdslimiet; bij herhaalde fouten stoppen (één melding)
     const nr = String(v.factuurnummer).trim(); if (!nr) continue; let r;
-    try { r = yukiOpen(s, nr); } catch (e) { fouten++; if (fouten >= 3) { CacheService.getScriptCache().remove("YUKI_SID"); if (meldEenmaal("yuki-fout", 3)) rapport.aandacht.push("Betalingen uit Yuki: " + e.message + " — vandaag niets op betaald gezet."); } else if (meldEenmaal("yuki-fout-" + nr, 7)) rapport.aandacht.push("Yuki-check factuur " + nr + ": " + e.message); continue; }
+    const s = sessie(v.vennootschap); if (!s) continue;   // geen Yuki-koppeling voor deze vennootschap: niets aanpassen
+    try { r = yukiOpen(s, nr); } catch (e) { fouten++; if (fouten >= 3) { CacheService.getScriptCache().remove(s.sidNaam || "YUKI_SID"); if (meldEenmaal("yuki-fout", 3)) rapport.aandacht.push("Betalingen uit Yuki: " + e.message + " — vandaag niets op betaald gezet."); } else if (meldEenmaal("yuki-fout-" + nr, 7)) rapport.aandacht.push("Yuki-check factuur " + nr + ": " + e.message); continue; }
     if (r.onbekend) { pbAdmin("/rest/v1/vorderingen?id=eq." + v.id, "patch", { yuki_gecheckt_op: nu }, "return=minimal"); if (meldEenmaal("yuki-onbekend-" + nr, 30)) rapport.aandacht.push("Factuur " + nr + ": " + r.onbekend + " — niets aangepast."); continue; }
     if (r.open > 0.01) {
       if (bet) {   // 1.86: wat Yuki minder open ziet dan het Planbord = een nieuwe (deel)betaling — één keer, zonder dubbel te tellen
@@ -3031,7 +3080,7 @@ function yukiBetalingen(rapport) {
 /** Planbord ⇄ mailbox: verzonden facturen zonder verwerkte Yuki-mail opzoeken in Gmail (enkel verwerken als het bedrag klopt); lang 'op te maken' melden. */
 function factuurControle(rapport) {
   const vandaag = brusselsDag(), t0 = Date.now(); const grens = Utilities.formatDate(new Date(Date.now() - 120 * 86400000), "Europe/Brussels", "yyyy-MM-dd");
-  const zonder = pbAdmin("/rest/v1/vorderingen?status=in.(verzonden,betaald)&factuurnummer=neq.&factuur_document=is.null&datum=gte." + grens + "&select=id,project_id,nr,factuurnummer,datum,bedrag_excl,btw_bedrag,mededeling,vervaldag,factuur_document&order=datum.desc&limit=30", "get") || [];
+  const zonder = pbAdmin("/rest/v1/vorderingen?status=in.(verzonden,betaald)&factuurnummer=neq.&factuur_document=is.null" + vnBros() + "&datum=gte." + grens + "&select=id,project_id,nr,factuurnummer,datum,bedrag_excl,btw_bedrag,mededeling,vervaldag,factuur_document&order=datum.desc&limit=30", "get") || [];
   let token = null, projecten = null;
   if (yukiMailbox() === "archief") {   // 1.50.1: het archief-script zoekt elk uur; staat de pdf er na 2 dagen nog niet, dan melden
     const laatst = PropertiesService.getScriptProperties().getProperty("YUKI_ARCHIEF_LAATST");
@@ -3142,8 +3191,11 @@ function herinneringenVersturen() {
   try {
     let rijen; try { rijen = pbAdmin("/rest/v1/betaalherinneringen?status=eq.goedgekeurd&select=*&limit=50", "get") || []; } catch (e) { return { verstuurd: 0, mislukt: 0, fout: "script 048 nog niet uitgevoerd?" }; }
     if (!rijen.length) return { verstuurd: 0, mislukt: 0 };
-    const vs = pbIn("/rest/v1/vorderingen?", "id", rijen.map(r => r.vordering_id), "&select=id,project_id,status,herinneren,factuurnummer,mededeling,vervaldag,bedrag_excl,btw_bedrag,open_bedrag");
+    const vs = pbIn("/rest/v1/vorderingen?", "id", rijen.map(r => r.vordering_id), "&select=id,project_id,status,herinneren,factuurnummer,mededeling,vervaldag,bedrag_excl,btw_bedrag,open_bedrag" + (vn84() ? ",vennootschap" : ""));
     const inst = ((pbAdmin("/rest/v1/instellingen?key=eq.portaal&select=value", "get") || [])[0] || {}).value || {};
+    // 1.96 (script 084): een factuur van een andere vennootschap (BIGr) krijgt diens rekening — nooit die van BROS
+    let vns = []; if (vs.some(v => v.vennootschap && v.vennootschap !== "bros")) { try { vns = pbAdmin("/rest/v1/vennootschappen?select=code,naam,begunstigde,iban,bic", "get") || []; } catch (e) { vns = []; } }
+    const betaalVan = (v) => v.vennootschap && v.vennootschap !== "bros" ? (vns.find(x => x.code === v.vennootschap) || {}) : inst;
     const ibanF = (x) => String(x || "").replace(/\s+/g, "").toUpperCase().replace(/(.{4})/g, "$1 ").trim();
     const eu = (n) => "€ " + Number(n || 0).toFixed(2).replace(".", ",").replace(/\B(?=(\d{3})+(?!\d))/g, ".");
     let ok = 0, nok = 0;
@@ -3159,7 +3211,8 @@ function herinneringenVersturen() {
       const claim = pbAdmin("/rest/v1/betaalherinneringen?id=eq." + r.id + "&status=eq.goedgekeurd", "patch", { status: "verstuurd", verstuurd_op: new Date().toISOString(), fout: "" }, "return=representation") || [];
       if (!claim.length) return;   // al door een andere ronde opgepikt
       const en = r.taal === "en"; const open = r.open_bedrag != null ? Number(r.open_bedrag) : Number(v.bedrag_excl || 0) + Number(v.btw_bedrag || 0);
-      const betaal = [[en ? "Amount" : "Bedrag", eu(open)], inst.iban ? [en ? "Account" : "Rekening", ibanF(inst.iban) + (inst.bic ? " · BIC " + String(inst.bic).replace(/\s+/g, "") : "")] : null, inst.begunstigde ? [en ? "Beneficiary" : "Begunstigde", inst.begunstigde] : null,
+      const bi = betaalVan(v);
+      const betaal = [[en ? "Amount" : "Bedrag", eu(open)], bi.iban ? [en ? "Account" : "Rekening", ibanF(bi.iban) + (bi.bic ? " · BIC " + String(bi.bic).replace(/\s+/g, "") : "")] : null, bi.begunstigde || bi.naam ? [en ? "Beneficiary" : "Begunstigde", bi.begunstigde || bi.naam] : null,
         [en ? "Reference" : "Mededeling", v.mededeling || (en ? "invoice " : "factuur ") + v.factuurnummer]].filter(Boolean);
       const html = "<div style=\"font-family:Helvetica,Arial,sans-serif;font-size:15px;line-height:1.5;color:#1B1E1C;max-width:640px\">" + H(r.tekst).replace(/\n/g, "<br>")
         + "<table style=\"margin:18px 0;border-collapse:collapse;font-size:14px\">" + betaal.map(b => "<tr><td style=\"padding:4px 14px 4px 0;color:#767D78\">" + H(b[0]) + "</td><td style=\"padding:4px 0\"><b>" + H(b[1]) + "</b></td></tr>").join("") + "</table>"
@@ -3585,7 +3638,7 @@ function yukiPlusDagen(iso, n) { const d = new Date(iso + "T12:00:00Z"); return 
 function yukiKoppel(facturen) {
   const token = pbLogin();
   const projecten = pbAll("/rest/v1/projecten?select=id,nummer,klant,naam,bedrijf,status,drive_folder_id,drive_map", token);
-  const vorderingen = pbAll("/rest/v1/vorderingen?select=*", token);
+  const vorderingen = pbAll("/rest/v1/vorderingen?select=*", token).filter(v => (v.vennootschap || "bros") === "bros");   // 1.96: de Yuki-mails zijn facturen van BROS
   const regels = pbAll("/rest/v1/vordering_regels?select=*", token);
   let rows, loten = {};
   try { rows = pbAll("/rest/v1/meetstaat_posten_v?select=id,project_id,lot,status,hoeveelheid,verkoop_ep,btw", token); }
@@ -3647,7 +3700,7 @@ function yukiBewaar(f, out) {
   try {
     const nr = String(f.factuurnummer).trim();
     const res = out.resultaat === "gekoppeld" || out.resultaat === "al gekoppeld" ? "gekoppeld" : out.resultaat === "twijfel" ? "twijfel" : "niet_gevonden";
-    const oud = (pbAdmin("/rest/v1/yuki_facturen?factuurnummer=eq." + encodeURIComponent(nr) + "&select=id,resultaat,pdf_drive_id", "get") || [])[0] || null;
+    const oud = (pbAdmin("/rest/v1/yuki_facturen?factuurnummer=eq." + encodeURIComponent(nr) + vnBros() + "&select=id,resultaat,pdf_drive_id", "get") || [])[0] || null;
     if (oud && oud.resultaat === "gekoppeld" && res !== "gekoppeld") return;   // al gekoppeld (automatisch of door BROS): nooit terugdraaien
     const rij = { factuurnummer: nr, datum: f.datum || null, klant: String(f.klant || "").slice(0, 200), onderwerp: String(f.onderwerp || "").slice(0, 300),
       totaal_incl: f.totaal_incl != null ? f.totaal_incl : null, excl: f.excl != null ? f.excl : null, btw: f.btw != null ? f.btw : null, mededeling: f.mededeling || null, vervaldag: f.vervaldag || null,
@@ -3664,14 +3717,14 @@ function yukiBewaar(f, out) {
       } catch (e) { rij.reden = (rij.reden ? rij.reden + "; " : "") + "pdf niet bewaard (" + String(e.message || e).slice(0, 80) + ")"; }
     }
     if (f.pdfBlob && zonderPdf) { try { rij.pdf_verdacht = yukiPdfVerdacht(f) || f.pdfReden || (res === "gekoppeld" ? "pdf niet automatisch gedeeld" : ""); } catch (e) { } }
-    pbAdmin("/rest/v1/yuki_facturen?on_conflict=factuurnummer", "post", rij, "resolution=merge-duplicates,return=minimal");
+    pbAdmin("/rest/v1/yuki_facturen?on_conflict=" + (vn84() ? "vennootschap,factuurnummer" : "factuurnummer"), "post", rij, "resolution=merge-duplicates,return=minimal");
   } finally { if (slot) lock.releaseLock(); }
 }
 /** 1.66: een mail die niet bevestigd van Yuki komt (handtekening) — enkel melden, nooit automatisch iets wijzigen. Een bestaande rij blijft. */
 function yukiBewaarVerdacht(x) {
   if (!PORTAAL.SERVICE_KEY || !x || !x.factuurnummer || x.factuurnummer === "?" || !yukiTabelOk()) return;
   const tot = x.totaal_incl != null ? x.totaal_incl : (String(x.tekst || "").match(/Totaalbedrag\s*:\s*EUR\s*([0-9\.\s]+,\d{2})/) || [])[1];
-  try { pbAdmin("/rest/v1/yuki_facturen?on_conflict=factuurnummer", "post", { factuurnummer: String(x.factuurnummer).trim(), klant: String(x.klant || "").slice(0, 200), totaal_incl: tot != null ? (typeof tot === "number" ? tot : yukiNum(tot)) : null,
+  try { pbAdmin("/rest/v1/yuki_facturen?on_conflict=" + (vn84() ? "vennootschap,factuurnummer" : "factuurnummer"), "post", { factuurnummer: String(x.factuurnummer).trim(), klant: String(x.klant || "").slice(0, 200), totaal_incl: tot != null ? (typeof tot === "number" ? tot : yukiNum(tot)) : null,
     resultaat: "verdacht", reden: "De handtekening van Yuki werd niet bevestigd (mogelijk vervalst of doorgestuurd): niets automatisch gedaan. Kijk de mail na voor je koppelt." }, "resolution=ignore-duplicates,return=minimal"); } catch (e) { }
 }
 /** 1.66: factuur-pdf bij een verstuurde factuur zetten (enkel beheer): de wachtende Yuki-pdf ({ yuki }) of een opgeladen pdf ({ vordering, base64 }).
@@ -3774,9 +3827,9 @@ function yukiPdfWachtNummers() {
 function yukiHerkoppelen(rapport) {
   if (!PORTAAL.SERVICE_KEY || !yukiTabelOk()) return;
   const t0 = Date.now(); const eu = (n) => "€ " + Number(n || 0).toFixed(2).replace(".", ",");
-  const open = (pbAdmin("/rest/v1/yuki_facturen?resultaat=in.(niet_gevonden,twijfel)&genegeerd=is.false&totaal_incl=not.is.null&select=*&order=datum.desc.nullslast&limit=40", "get") || []).filter(y => Math.abs(Number(y.totaal_incl)) > 0.005);
+  const open = (pbAdmin("/rest/v1/yuki_facturen?resultaat=in.(niet_gevonden,twijfel)&genegeerd=is.false&totaal_incl=not.is.null" + vnBros() + "&select=*&order=datum.desc.nullslast&limit=40", "get") || []).filter(y => Math.abs(Number(y.totaal_incl)) > 0.005);
   // strenger dan bij ontvangst: een factuur waarvan het project niet herkend werd, nooit automatisch (dan zou een gelijk bedrag in een ander project volstaan)
-  let nrs = new Set(); try { nrs = new Set((pbAdmin("/rest/v1/vorderingen?factuurnummer=neq.&select=factuurnummer&limit=5000", "get") || []).map(v => String(v.factuurnummer || "").trim())); } catch (e) { }
+  let nrs = new Set(); try { nrs = new Set((pbAdmin("/rest/v1/vorderingen?factuurnummer=neq." + vnBros() + "&select=factuurnummer&limit=5000", "get") || []).map(v => String(v.factuurnummer || "").trim())); } catch (e) { }
   const herkend = open.filter(y => y.voorstel_project || nrs.has(String(y.factuurnummer).trim()));
   if (herkend.length) {
     const fs = herkend.map(y => { const f = { factuurnummer: String(y.factuurnummer).trim(), datum: y.datum || null, totaal_incl: Number(y.totaal_incl), klant: y.klant || "", onderwerp: y.onderwerp || "", projectnummers: y.projectnummers || [], mededeling: y.mededeling || null, vervaldag: y.vervaldag || null, mail: y.mail_id || "" };

@@ -232,6 +232,31 @@ Activeren: Supabase → SQL Editor → `sql/052_marges_raming.sql` → Run (na 0
 - **Tabblad Info** (Planbord, aannemersportaal via de view `aan_klantinfo`, werkportaal): werfadres met Google Maps en route, bellen (`tel:`) en mailen (`mailto:`).
 - Activeren: `sql/071` uitvoeren (controle `3|8|1|71`), het nieuwe `drive/Code.gs` online zetten (nieuwe implementatie) en pushen. Voeg in Supabase → Authentication → URL Configuration → Redirect URLs ook `https://brosinterior.github.io/BROS-planbord/arbeider/` toe.
 
+## Vragen en klachten doorgeven aan een aannemer (script 085 + drive/Code.gs, v1.97)
+
+- `voorstel_doorgeven(voorstel, contact, titel, omschrijving, deadline, antwoord)` (team): maakt van een taakvoorstel een werfpunt (`vaststellingen`) voor de aannemer.
+  - Het werfpunt is meteen open, met `gemeld_door_klant` of `gemeld_door_aannemer` van wie de vraag stelde.
+  - Is het project voorlopig opgeleverd, dan wordt het een naservicepunt dat meteen toegewezen is (`naservice_actie 'toewijzen'`).
+  - De aannemer wordt zo nodig aan het project gekoppeld. Het voorstel krijgt `vaststelling_id` / `naservice_id` / `doorgegeven_aan`. Optioneel komt er een antwoord, zoals bij `voorstel_beantwoord`.
+- `naservice_punten.uitvoerder_verborgen`: de klant ziet bij zo'n punt geen naam van de aannemer (`klant_naservice_punten.uitvoerder` is dan leeg).
+- Drive-script, actie `werfpuntdoorgeven`: één mail aan de aannemer met het punt, de werf, de deadline en de knop naar zijn portaal. Voor een naservicepunt gaat de gewone `naservicemail`.
+- Activeren: `sql/085` uitvoeren (controle `3|1|85`), het nieuwe `drive/Code.gs` online zetten en pushen.
+
+## Facturatie per vennootschap (script 084 + drive/Code.gs, v1.96)
+
+- Tabel `project_lot_vennootschap`: per project per lot wie factureert. Geen rij = BROS; de functie `lot_vennootschap(project, lot)` geeft de vennootschap terug. `vorderingen.vennootschap` (standaard `bros`).
+- Drie triggers bewaken de samenhang:
+  - een regel van een vordering moet bij een lot van dezelfde vennootschap horen;
+  - een vordering wisselt enkel van vennootschap zolang ze opgemaakt is;
+  - een lot wisselt niet meer zodra het in een factuur van een andere vennootschap staat.
+- `yuki_facturen.vennootschap` met een unieke sleutel `(vennootschap, factuurnummer)`. `yuki_koppel` koppelt enkel binnen dezelfde vennootschap.
+- Drive-script:
+  - Yuki-scripteigenschappen per vennootschap: `YUKI_…` voor BROS, `YUKI_<CODE>_…` voor de andere (bv. `YUKI_BIGR_API_KEY`, `YUKI_BIGR_ADMIN_NAAM`/`_ADMIN_ID`, `YUKI_BIGR_FACTUUR_ADMIN_ID`).
+  - Btw-codes, omzetrekening, betaaltermijn en de tekst bij 6 % vallen terug op die van BROS.
+  - De verwerking van de Yuki-mails blijft enkel voor BROS. Test de koppeling met `yukiApiTestBigr()`.
+- Betaalgegevens: `vennootschappen.begunstigde/iban/bic/btw_nummer/adres`. Het klantenportaal krijgt ze via de view `klant_vordering_betaalinfo` (`vn_*`), enkel bij facturen van een andere vennootschap dan BROS. De herinneringen gebruiken ze ook.
+- Activeren: `sql/084` uitvoeren (controle `1|3|1|84`), het nieuwe `drive/Code.gs` online zetten en pushen.
+
 ## Werkdag van de arbeider, vennootschappen en agenda (script 083 + drive/Code.gs, v1.95)
 
 - **Mijn dag** (werkportaal, eerste tabblad): per dag de uren per taak of project, **rijtijd** (per project, `werk_uren.soort = 'rijtijd'`), **kilometers** met traject, de **uitgaven** met foto en betaalwijze, en **Dag afsluiten** (`werkdag_afsluiten`, tabel `werk_dagen`). Afsluiten kan enkel met uren (of een reden zoals verlof) en met uitgaven (of het vinkje "geen uitgaven"). Heropenen kan (`werkdag_heropenen`).

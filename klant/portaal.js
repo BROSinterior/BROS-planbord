@@ -50,7 +50,7 @@ async function loadAll(stil) {
   const opt = (v) => q(v).catch(() => []);   // views van recente databasescripts: ontbreken ze nog, dan gewoon leeg
   const [me, projecten, meetstaat, vorderingen, regels, planning, uren, documenten, team, ik, fasen, loten, inst, goedkeuringen, notities, notitieTaken, mijnTaken, planTaken, werfverslagen, assistent, chat, keuzes, keuzeOpties, mwAanvragen, werfpunten, werfFotos, werfUpdates, woningdossier, tekenaars, afspraken, aanFacturen, vergaderverslagen, ontwerpRondes, ontwerpDocs, ontwerpFeedback, taakPunten, nsOpl, nsPunten, nsTijdlijn, opl, oplDocs, oplPunten, vordBet, tevr, commissies, cmBetalingen] = await Promise.all([
     sb.from("profiles").select("id,name,email,role").eq("id", S.session.user.id).maybeSingle().then(r => r.data),
-    q("klant_project"), q("klant_meetstaat"), q("klant_vorderingen"), q("klant_vordering_regels"), q("klant_planning"), q("klant_uren"),
+    q("klant_project"), q("klant_meetstaat"), Promise.all([q("klant_vorderingen"), sb.from("klant_vordering_betaalinfo").select("*").then(r => r.error ? [] : r.data || [])]).then(([vs, bi]) => vs.map(v => Object.assign({}, v, bi.find(x => x.id === v.id) || {}))), q("klant_vordering_regels"), q("klant_planning"), q("klant_uren"),
     q("klant_documenten"), q("klant_team"), q("klant_ik"), q("fasen"), sb.from("loten_v").select("*").then(r => r.error || !(r.data || []).length ? q("loten") : r.data),
     sb.from("instellingen").select("value").eq("key", "portaal").maybeSingle().then(r => r.data?.value || {}),
     sb.from("klant_goedkeuringen").select("*").then(r => r.error ? [] : (r.data || [])),
@@ -407,17 +407,19 @@ function vordOpen(v) {
 const deelsBetaald = (v) => v.status === "verzonden" && vordBet(v).length > 0 && vordOpen(v) > 0.009;
 const factuurDoc = (v) => v.factuur_document ? D().documenten.find(d => d.id === v.factuur_document) : null;
 const ibanFmt = (x) => String(x || "").replace(/\s+/g, "").toUpperCase().replace(/(.{4})/g, "$1 ").trim();
-const kanQr = () => !!(D().inst.iban && D().inst.begunstigde);
+/* 1.96 (script 084): een factuur van een andere vennootschap (bv. BIGr) toont diens rekening — nooit die van BROS */
+const betaalInfo = (v) => v && v.vennootschap && v.vennootschap !== "bros" ? { iban: v.vn_iban || "", begunstigde: v.vn_begunstigde || v.vn_naam || "", bic: v.vn_bic || "" } : (D().inst || {});
+const kanQr = (v) => { const i = betaalInfo(v); return !!(i.iban && i.begunstigde); };
 /* EPC-QR (versie 002, Febelfin): de Belgische gestructureerde mededeling op de plaats van de gestructureerde referentie */
 function epcPayload(v, bedrag) {
-  const i = D().inst;
+  const i = betaalInfo(v);
   return ["BCD", "002", "1", "SCT", String(i.bic || "").replace(/\s+/g, ""), String(i.begunstigde || "").slice(0, 70), String(i.iban || "").replace(/\s+/g, "").toUpperCase(), "EUR" + bedrag.toFixed(2), "",
     v.mededeling || "", v.mededeling ? "" : ("Factuur " + (v.factuurnummer || v.nr)).slice(0, 140)]
     .join("\n").replace(/\n+$/, "");   // niets na het laatste ingevulde veld (EPC069-12)
 }
 const laadQr = () => laadScript("https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js", "qrcode");
 async function tekenQr(id) {
-  const box = document.getElementById("qr_" + id); const v = D().vorderingen.find(x => x.id === id); if (!box || !v || !kanQr()) return;
+  const box = document.getElementById("qr_" + id); const v = D().vorderingen.find(x => x.id === id); if (!box || !v || !kanQr(v)) return;
   const bedrag = vordOpen(v); if (!(bedrag > 0)) { box.innerHTML = ""; return; }   // 1.86: enkel wat nog openstaat
   try {
     const qrcode = await laadQr(); qrcode.stringToBytes = qrcode.stringToBytesFuncs["UTF-8"];
@@ -426,10 +428,10 @@ async function tekenQr(id) {
   } catch (e) { box.innerHTML = `<div class="muted" style="font-size:12px">De QR-code kon niet geladen worden. Gebruik de gegevens hiernaast.</div>`; }
 }
 function vBetalen(v) {
-  const c = vordCalc(v); const i = D().inst; const bedrag = vordOpen(v); const doc = factuurDoc(v); const deels = deelsBetaald(v);   // 1.86: na een deelbetaling enkel de rest
+  const c = vordCalc(v); const i = betaalInfo(v); const bedrag = vordOpen(v); const doc = factuurDoc(v); const deels = deelsBetaald(v);   // 1.86: na een deelbetaling enkel de rest
   const lijn = (k, waarde, kopie) => `<div class="b-row"><span class="muted">${k}</span><span class="num"><b>${waarde}</b>${kopie ? ` <button class="btn ghost sm" data-act="kopieer" data-v="${esc(kopie)}" title="Kopiëren">Kopieer</button>` : ""}</span></div>`;
   return `<div class="panel betaal" id="betaal_${v.id}" style="margin-bottom:16px"><div class="panel-head"><h2>Factuur ${esc(v.factuurnummer || (v.nr === 0 ? "voorschot" : "#" + v.nr))} betalen</h2><button class="btn ghost sm" data-act="betaal" data-id="${v.id}">Sluiten</button></div>
-    <div class="panel-body betaal-in">${kanQr() && bedrag > 0 ? `<div class="qr-box"><div id="qr_${v.id}" class="qr">QR-code laden…</div><div class="muted" style="font-size:12px;text-align:center;margin-top:6px">Scan met de app van je bank</div></div>` : ""}
+    <div class="panel-body betaal-in">${kanQr(v) && bedrag > 0 ? `<div class="qr-box"><div id="qr_${v.id}" class="qr">QR-code laden…</div><div class="muted" style="font-size:12px;text-align:center;margin-top:6px">Scan met de app van je bank</div></div>` : ""}
       <div class="b-lijst">
         ${deels ? lijn("Factuurbedrag", eur(Math.round(c.incl * 100) / 100)) + lijn("Al betaald", eur(Math.round((c.incl - bedrag) * 100) / 100)) : ""}
         ${lijn(deels ? "Nog te betalen" : "Bedrag", eur(bedrag), bedrag.toFixed(2).replace(".", ","))}

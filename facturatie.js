@@ -508,6 +508,34 @@ const vordOf = (pid) => Object.values(S.vorderingen).filter(v => v.project_id ==
 const vordLocked = (v) => v.status !== "opgemaakt";
 const vordVast = (v) => vordLocked(v) || !!v.vast_op;   // 1.70 (script 064): "klaar voor Yuki" = bedrag en percentages liggen vast
 const isMw = (r) => r.status === "meerwerk" || r.status === "minwerk";
+/* 1.96 (script 084): facturatie per vennootschap — per project per lot wie factureert (geen rij = BROS). Een vordering hoort
+   bij één vennootschap en bevat enkel loten van die vennootschap (de databank bewaakt dat ook). */
+const vnKlaar = () => schemaV() >= 84 && !!S.project_lot_vennootschap && !!S.vennootschappen;
+const vnLot = (pid, lot) => ((S.project_lot_vennootschap || {})[pid + "|" + lot] || {}).vennootschap || "bros";
+const vnNaam = (code) => ((S.vennootschappen || {})[code || "bros"] || {}).naam || (code && code !== "bros" ? String(code).toUpperCase() : "BROS");
+const vnVanProject = (pid) => { if (!vnKlaar()) return ["bros"]; const st = new Set(Object.keys(lotBasis(pid)).map(l => vnLot(pid, Number(l)))); vordOf(pid).forEach(v => st.add(v.vennootschap || "bros")); return [...st].sort((a, b) => a === "bros" ? -1 : b === "bros" ? 1 : a.localeCompare(b)); };
+const vnSplit = (pid) => vnVanProject(pid).length > 1;
+const vnVord = (v) => v.vennootschap || "bros";
+const vnPast = (pid, v, lot) => !vnKlaar() || vnLot(pid, lot) === vnVord(v);
+function vnLotPaneel(p, lots) {
+  if (!vnKlaar() || !isBeheer() || Object.keys(S.vennootschappen).length < 2 || !lots.length) return "";
+  const vns = Object.values(S.vennootschappen).filter(v => v.actief !== false).sort((a, b) => (a.volgorde || 0) - (b.volgorde || 0));
+  const gebruikt = (lot) => vordOf(p.id).some(v => Object.values(S.vordering_regels).some(r => r.vordering_id === v.id && r.lot === lot));
+  const split = vnSplit(p.id);
+  return `<details class="panel" style="margin-bottom:16px" ${split ? "" : ""}><summary class="panel-head" style="cursor:pointer"><div><h3>Wie factureert welk lot${split ? ` <span class="pill">${vnVanProject(p.id).map(vnNaam).join(" + ")}</span>` : ""}</h3><div class="muted" style="font-size:12px;margin-top:2px">${split ? "Elke vennootschap maakt haar eigen vorderingen, met enkel haar loten." : "Alles wordt door BROS gefactureerd. Kies hier per lot een andere vennootschap (bv. de uitvoering door BIGr)."}</div></div></summary>
+    <div class="panel-body"><div class="tw"><table class="t"><thead><tr><th>Lot</th><th>Factureert</th></tr></thead><tbody>${lots.map(l => `<tr><td>${esc(lotName(l))}</td><td><select data-plv="${p.id}|${l}" aria-label="Vennootschap voor ${esc(lotName(l))}" ${gebruikt(l) ? `disabled title="Dit lot staat al in een factuur: het kan niet meer wisselen"` : ""}>${vns.map(v => `<option value="${esc(v.code)}" ${vnLot(p.id, l) === v.code ? "selected" : ""}>${esc(v.naam)}</option>`).join("")}</select>${gebruikt(l) ? ` <small class="muted">al gefactureerd</small>` : ""}</td></tr>`).join("")}</tbody></table></div></div></details>`;
+}
+document.addEventListener("change", async (e) => {
+  const sel = e.target.closest && e.target.closest("[data-plv]"); if (!sel) return;
+  const [pid, l] = sel.dataset.plv.split("|"); const lot = Number(l), vn = sel.value; const key = pid + "|" + lot; const vorig = S.project_lot_vennootschap[key];
+  sel.disabled = true;
+  const r = vn === "bros" ? await sb.from("project_lot_vennootschap").delete().eq("project_id", pid).eq("lot", lot)
+    : await sb.from("project_lot_vennootschap").upsert({ project_id: pid, lot, vennootschap: vn }).select().maybeSingle();
+  sel.disabled = false;
+  if (r.error) { sel.value = vorig ? vorig.vennootschap : "bros"; return toast("Niet gewijzigd: " + r.error.message, 7000); }
+  if (vn === "bros") delete S.project_lot_vennootschap[key]; else S.project_lot_vennootschap[key] = r.data || { project_id: pid, lot, vennootschap: vn };
+  toast(`${lotName(lot)} wordt gefactureerd door ${vnNaam(vn)}`); render();
+});
 /* regels van een vordering: lot-niveau (post_id leeg) en post-niveau */
 function vordRegels(vid) { const lot = {}, post = {}; Object.values(S.vordering_regels).filter(r => r.vordering_id === vid).forEach(r => { if (r.post_id) post[r.post_id] = r; else lot[r.lot] = r; }); return { lot, post }; }
 const vordPct = (rg, r) => rg.post[r.id] ? Number(rg.post[r.id].pct) : rg.lot[r.lot] ? Number(rg.lot[r.lot].pct) : null;
@@ -583,12 +611,12 @@ async function vordFit(vid, naFormulier) {
   const bedrag = Number(v.bedrag_excl); const pid = v.project_id;
   const calcs = {}; vordOf(pid).filter(x => x.id !== vid).forEach(x => calcs[x.id] = vordCalc(x));
   let regels = Object.values(S.vordering_regels).filter(r => r.vordering_id === vid).map(r => ({ id: r.id, lot: r.lot, post_id: r.post_id, pct: Number(r.pct) }));
-  if (!regels.length) { const basis = lotBasis(pid); const lots = Object.keys(basis).map(Number).filter(l => Math.abs(vordBase(basis, l, v.soort)) > 0.005); regels = restRegels(pid, v.soort, lots, calcs); }
+  if (!regels.length) { const basis = lotBasis(pid); const lots = Object.keys(basis).map(Number).filter(l => Math.abs(vordBase(basis, l, v.soort)) > 0.005 && vnPast(pid, v, l)); regels = restRegels(pid, v.soort, lots, calcs); }
   const fit = regels.length ? fitRegels(pid, v.soort, regels, bedrag, calcs) : { regels: [], excl: 0, tekort: bedrag };
   // 1.48.4: volstaan de loten van deze vordering niet voor het factuurbedrag, dan kies je over welke andere loten de rest gaat
   const soortR = v.soort === "meerwerk" ? "meerwerk" : "vordering"; const basis = lotBasis(pid);
   const eigenLots = [...new Set(regels.map(g => g.lot))];
-  const andere = Object.keys(basis).map(Number).sort((a, b) => a - b).filter(l => !eigenLots.includes(l) && Math.abs(vordBase(basis, l, soortR)) > 0.005).map(l => ({ l, open: lotOpen(pid, soortR, l, calcs) })).filter(x => x.open > 0.5);
+  const andere = Object.keys(basis).map(Number).sort((a, b) => a - b).filter(l => !eigenLots.includes(l) && vnPast(pid, v, l) && Math.abs(vordBase(basis, l, soortR)) > 0.005).map(l => ({ l, open: lotOpen(pid, soortR, l, calcs) })).filter(x => x.open > 0.5);
   if (fit.tekort > 0.5 && andere.length) { vordFitKies(v, regels, fit, calcs, andere, eigenLots); if (naFormulier) toast(`${eur(fit.tekort)} meer dan er nog openstaat voor de gekozen loten — kies over welke andere loten de rest gaat`, 7000); return; }
   if (naFormulier) return;   // nieuwe vordering: de regels zijn net bewaard, er valt niets te kiezen
   if (!fit.regels.length) return toast("Er staat niets meer open om te verdelen.");
@@ -663,27 +691,28 @@ function vFacturatie(p) {
   const waarschuwing = zonderHoev.length ? `<div class="banner show" style="border:1px solid var(--line);border-radius:8px;margin-bottom:16px">${zonderHoev.length} post${zonderHoev.length > 1 ? "en" : ""} in de meetstaat ${zonderHoev.length > 1 ? "hebben" : "heeft"} wel een prijs maar nog geen hoeveelheid (${zonderHoev.slice(0, 3).map(r => esc(r.code + " " + r.omschrijving.slice(0, 30))).join(", ")}${zonderHoev.length > 3 ? ", …" : ""}) — die tellen voor € 0 mee in het contract. Vul de hoeveelheid in op het tabblad Meetstaat.</div>` : "";
   if (!lots.length || contract + Math.abs(meerwerk) < 0.005) return kpi + waarschuwing + `<div class="panel" style="margin-bottom:16px"><div class="empty"><b>${lots.length ? "Het contract staat op € 0" : "Nog geen meetstaat"}</b>${lots.length ? "De vorderingsstaat rekent op hoeveelheid × prijs van de posten in de meetstaat; vul eerst de hoeveelheden in." : "Maak eerst de meetstaat op (tabblad Meetstaat); de vorderingsstaat rekent op de loten en posten daarvan."}</div></div>` + (typeof vAfPanel === "function" ? vAfPanel(p) : "");
   const heeftVoorschot = vs.some(v => v.soort === "voorschot");
+  const split = vnSplit(p.id), vnLijst = vnVanProject(p.id);   // 1.96 (script 084)
   S.vordOpen = S.vordOpen || {};
   const pctFmt = (x) => Math.round(x * 10000) / 100; /* 2 decimalen: na "Percentages herrekenen" zijn de percentages niet rond (31,33 %) en moet % × basis het getoonde bedrag geven */
   const pctTxt = (x) => nl(pctFmt(x), 2) + " %";
   /* cel voor een lot: invoerveld als het lot-% geldt, anders het gewogen % (per post ingesteld) */
-  const lotCell = (v, lot, soort) => { const c = calcs[v.id]; const base = vordBase(basis, lot, soort); if ((v.soort === "meerwerk") !== (soort === "meerwerk") || !base) return `<td class="c muted">·</td>`;
+  const lotCell = (v, lot, soort) => { const c = calcs[v.id]; const base = vordBase(basis, lot, soort); if ((v.soort === "meerwerk") !== (soort === "meerwerk") || !base || !vnPast(p.id, v, lot)) return `<td class="c muted">·</td>`;
     const L = c.perLot[lot]; const overrides = vordRows(p.id, soort).some(r => r.lot === lot && c.rg.post[r.id]); const lotPct = c.rg.lot[lot] ? Number(c.rg.lot[lot].pct) : null;
     const amt = L ? L.excl : 0; const w = base ? amt / base : 0;
     if (overrides || vordVast(v) || !beheer) return `<td class="c num">${(L || lotPct != null) ? pctTxt(w) : ""}${overrides ? `<small class="muted" style="display:block">per post</small>` : ""}<small class="muted" style="display:block">${L ? eur2(amt) : ""}</small></td>`;
     return `<td class="c"><input class="inline num" style="width:58px;text-align:right" data-vr="${v.id}" data-lot="${lot}" type="text" inputmode="decimal" autocomplete="off" value="${getalVeld(lotPct == null ? "" : pctFmt(lotPct))}" placeholder="0"> <span class="muted">%</span><small class="muted" style="display:block">${L ? eur2(amt) : ""}</small></td>`; };
-  const postCell = (v, r) => { const c = calcs[v.id]; if ((v.soort === "meerwerk") !== isMw(r)) return `<td class="c muted">·</td>`; const P = c.perPost[r.id]; const own = !!c.rg.post[r.id];
+  const postCell = (v, r) => { const c = calcs[v.id]; if ((v.soort === "meerwerk") !== isMw(r) || !vnPast(p.id, v, r.lot)) return `<td class="c muted">·</td>`; const P = c.perPost[r.id]; const own = !!c.rg.post[r.id];
     if (vordVast(v) || !beheer) return `<td class="c num">${P ? pctTxt(P.pct) : ""}<small class="muted" style="display:block">${P ? eur2(P.excl) : ""}</small></td>`;
     return `<td class="c"><input class="inline num ${own ? "" : "muted"}" style="width:58px;text-align:right" data-vr="${v.id}" data-lot="${r.lot}" data-vpost="${r.id}" type="text" inputmode="decimal" autocomplete="off" value="${P ? getalVeld(pctFmt(P.pct)) : ""}" placeholder="0" title="${own ? "eigen % voor deze post" : "volgt het lot-%"}"> <span class="muted">%</span><small class="muted" style="display:block">${P ? eur2(P.excl) : ""}</small></td>`; };
   const lotRows = (soort) => lots.filter(l => Math.abs(vordBase(basis, l, soort)) > 0.005).map(l => { const base = vordBase(basis, l, soort); const rows = vordRows(p.id, soort).filter(r => r.lot === l); const inv = vs.reduce((s, v) => s + (calcs[v.id].perLot[l]?.excl || 0) * ((v.soort === "meerwerk") === (soort === "meerwerk") ? 1 : 0), 0); const cum = base ? inv / base : 0; const rest = base - inv; const key = soort + l; const openL = !!S.vordOpen[key];
-    return `<tr class="${soort === "meerwerk" ? "ms-mw" : ""}"><td class="sticky"><button class="btn ghost sm" data-vtoggle="${key}" aria-label="Posten tonen" style="padding:0 4px">${openL ? "▾" : "▸"}</button> <b>${esc(lotName(l))}</b>${soort === "meerwerk" ? ` <span class="pill st-offerte" style="font-size:10px">meerwerk</span>` : ""}<small class="muted" style="display:block;margin-left:22px">${rows.length} posten</small></td><td class="r num">${eur2(base)}</td>${vs.map(v => lotCell(v, l, soort)).join("")}<td class="c num" style="white-space:nowrap"><b>${pctTxt(cum)}</b></td><td class="r num ${Math.abs(rest) < 0.005 ? "muted" : ""}">${eur2(rest)}</td></tr>` +
+    return `<tr class="${soort === "meerwerk" ? "ms-mw" : ""}"><td class="sticky"><button class="btn ghost sm" data-vtoggle="${key}" aria-label="Posten tonen" style="padding:0 4px">${openL ? "▾" : "▸"}</button> <b>${esc(lotName(l))}</b>${soort === "meerwerk" ? ` <span class="pill st-offerte" style="font-size:10px">meerwerk</span>` : ""}${split ? ` <span class="pill" style="font-size:10px">${esc(vnNaam(vnLot(p.id, l)))}</span>` : ""}<small class="muted" style="display:block;margin-left:22px">${rows.length} posten</small></td><td class="r num">${eur2(base)}</td>${vs.map(v => lotCell(v, l, soort)).join("")}<td class="c num" style="white-space:nowrap"><b>${pctTxt(cum)}</b></td><td class="r num ${Math.abs(rest) < 0.005 ? "muted" : ""}">${eur2(rest)}</td></tr>` +
       (openL ? rows.map(r => { const amt = rowSigned(r); const invP = vs.reduce((s, v) => s + (calcs[v.id].perPost[r.id]?.excl || 0), 0); const cumP = amt ? invP / amt : 0;
         return `<tr class="vpost"><td class="sticky" style="padding-left:30px"><span class="muted num" style="font-size:11px">${esc(r.code)}</span> ${esc(r.omschrijving)}${r.locatie ? ` <small class="muted">· ${esc(r.locatie)}</small>` : ""}</td><td class="r num">${eur2(amt)}</td>${vs.map(v => postCell(v, r)).join("")}<td class="c num" style="white-space:nowrap">${pctTxt(cumP)}</td><td class="r num ${Math.abs(amt - invP) < 0.005 ? "muted" : ""}">${eur2(amt - invP)}</td></tr>`; }).join("") : ""); }).join("");
   const totRow = (label, base, f, rest) => `<tr class="tot"><td class="sticky"><b>${label}</b></td><td class="r num"><b>${eur2(base)}</b></td>${vs.map(v => `<td class="c num"><b>${eur2(f(v))}</b></td>`).join("")}<td></td><td class="r num"><b>${eur2(rest)}</b></td></tr>`;
   const sumInv = (soort) => vs.filter(v => (v.soort === "meerwerk") === (soort === "meerwerk")).reduce((s, v) => s + calcs[v.id].excl, 0);
   const head = vs.map(v => { const c = calcs[v.id]; const frozen = c.vast; const diff = frozen ? Number(v.bedrag_excl) - c.calcExcl : 0;
     const b = bet[v.id];
-    return `<th class="vh"><div class="vh-top"><span class="pill st-${vordPillKl(v, b)}" title="${esc(vordStatusTxt(v, b))}">${v.nr === 0 ? "Voorschot" : "#" + v.nr}${v.soort === "meerwerk" ? " · MW" : ""}</span>${beheer && !vordVast(v) ? `<button class="btn ghost sm danger" data-act="vord-del" data-id="${v.id}" aria-label="Verwijderen">✕</button>` : ""}</div>
+    return `<th class="vh"><div class="vh-top"><span class="pill st-${vordPillKl(v, b)}" title="${esc(vordStatusTxt(v, b))}">${v.nr === 0 ? "Voorschot" : "#" + v.nr}${v.soort === "meerwerk" ? " · MW" : ""}</span>${split ? `<span class="pill" data-vnpill="${esc(vnVord(v))}" title="Gefactureerd door ${esc(vnNaam(vnVord(v)))}">${esc(vnNaam(vnVord(v)))}</span>` : ""}${beheer && !vordVast(v) ? `<button class="btn ghost sm danger" data-act="vord-del" data-id="${v.id}" aria-label="Verwijderen">✕</button>` : ""}</div>
       <div class="vh-body">${beheer ? `<input class="inline" data-vf="${v.id}" data-f="omschrijving" value="${esc(v.omschrijving || "")}" placeholder="${esc(VORD_SOORT[v.soort])}">` : `<div>${esc(v.omschrijving || VORD_SOORT[v.soort])}</div>`}
       <div class="vh-row"><span class="muted">Datum</span>${beheer ? `<input class="inline num" data-vf="${v.id}" data-f="datum" type="date" value="${v.datum || ""}">` : `<span class="num">${fmtLong(v.datum)}</span>`}</div>
       <div class="vh-row"><span class="muted">Yuki-nr</span>${beheer ? `<input class="inline num" data-vf="${v.id}" data-f="factuurnummer" value="${esc(v.factuurnummer || "")}" placeholder="—">` : `<span class="num">${esc(v.factuurnummer || "—")}</span>`}</div>
@@ -701,7 +730,8 @@ function vFacturatie(p) {
       ${vordLocked(v) && (vbOk() || b.deels) ? `<div class="vh-row vh-bet"><span class="muted">Betaald</span><span class="num">${b.betaald > 0.009 ? eur2(b.betaald) : "—"}${b.deels ? ` <small class="muted" style="display:block">nog open ${eur2(b.open)}${b.yuki ? " (Yuki)" : ""}</small>` : ""}</span></div>
       ${vbOk() ? `<div class="vh-row"><button class="btn ghost sm" data-vbform="${v.id}" title="Deelbetalingen bekijken${beheer ? " of toevoegen" : ""}">Betalingen${b.bs.length ? ` (${b.bs.length})` : ""}…</button></div>` : ""}` : ""}</div></th>`; }).join("");
   const grid = `<div class="panel" style="margin-bottom:16px"><div class="panel-head"><div><h3>Vorderingsstaat</h3><div class="muted" style="font-size:12px;margin-top:2px">Per lot het % dat je in elke vordering factureert; klap een lot open (▸) om per post te werken — een post-% overschrijft het lot-%. Het voorschot telt overal mee. Meerwerk staat apart en zit niet in het voorschot.</div></div>
-      <div class="actions">${beheer ? `${heeftVoorschot ? "" : `<button class="btn sm" data-act="vord-new" data-pid="${p.id}" data-soort="voorschot">+ Voorschot</button>`}<button class="btn sm primary" data-act="vord-new" data-pid="${p.id}" data-soort="vordering">+ Vordering</button>${meerwerk ? `<button class="btn sm" data-act="vord-new" data-pid="${p.id}" data-soort="meerwerk">+ Meerwerkfactuur</button>` : ""}<button class="btn sm" data-act="vord-new" data-pid="${p.id}" data-soort="slotfactuur" title="Alles wat nog openstaat, per post">+ Slotfactuur</button>` : ""}</div></div>
+      <div class="actions">${beheer && split ? vnLijst.map(vn => { const lotsVn = lots.filter(l => vnLot(p.id, l) === vn); const mwVn = lotsVn.some(l => Math.abs(basis[l].meerwerk) > 0.005);
+          return `<span class="vn-knoppen" data-vnknoppen="${esc(vn)}" style="display:inline-flex;gap:6px;align-items:center;flex-wrap:wrap"><b style="font-size:12px">${esc(vnNaam(vn))}</b>${vs.some(v => v.soort === "voorschot" && vnVord(v) === vn) ? "" : `<button class="btn sm" data-act="vord-new" data-pid="${p.id}" data-soort="voorschot" data-vn="${esc(vn)}">+ Voorschot</button>`}<button class="btn sm primary" data-act="vord-new" data-pid="${p.id}" data-soort="vordering" data-vn="${esc(vn)}">+ Vordering</button>${mwVn ? `<button class="btn sm" data-act="vord-new" data-pid="${p.id}" data-soort="meerwerk" data-vn="${esc(vn)}">+ Meerwerk</button>` : ""}<button class="btn sm" data-act="vord-new" data-pid="${p.id}" data-soort="slotfactuur" data-vn="${esc(vn)}">+ Slotfactuur</button></span>`; }).join("") : beheer ? `${heeftVoorschot ? "" : `<button class="btn sm" data-act="vord-new" data-pid="${p.id}" data-soort="voorschot">+ Voorschot</button>`}<button class="btn sm primary" data-act="vord-new" data-pid="${p.id}" data-soort="vordering">+ Vordering</button>${meerwerk ? `<button class="btn sm" data-act="vord-new" data-pid="${p.id}" data-soort="meerwerk">+ Meerwerkfactuur</button>` : ""}<button class="btn sm" data-act="vord-new" data-pid="${p.id}" data-soort="slotfactuur" title="Alles wat nog openstaat, per post">+ Slotfactuur</button>` : ""}</div></div>
     ${vs.length ? `<div class="tw"><table class="t vord"><thead><tr><th class="sticky">Lot / post</th><th class="r">Basis excl.</th>${head}<th class="c">Cumul.</th><th class="r">Rest</th></tr></thead><tbody>
       ${lotRows("vordering")}${totRow("Contract", contract, (v) => v.soort === "meerwerk" ? 0 : calcs[v.id].excl, contract - sumInv("vordering"))}
       ${meerwerk ? lotRows("meerwerk") + totRow("Meer-/minwerk", meerwerk, (v) => v.soort === "meerwerk" ? calcs[v.id].excl : 0, meerwerk - sumInv("meerwerk")) : ""}
@@ -710,7 +740,7 @@ function vFacturatie(p) {
   const klant = `<div class="panel"><div class="panel-head"><div><h3>Overzicht voor de klant</h3><div class="muted" style="font-size:12px;margin-top:2px">Zo ziet de klant het in het portaal: de facturen en, per lot en post, welk aandeel in welke factuur zat (cumulatief en rest) — zonder kostprijzen, berekend-versus-factuurverschillen of Yuki-details.</div></div></div>
     <div class="tw"><table class="t"><thead><tr><th>Nr</th><th>Datum</th><th>Omschrijving</th><th>Loten</th><th class="r">Excl. btw</th><th class="r">Btw</th><th class="r">Incl. btw</th><th>Status</th></tr></thead><tbody>
       ${vs.map(v => { const c = calcs[v.id]; const excl = c.excl; const btw = c.btw; const lotsTxt = v.soort === "voorschot" ? "alle loten" : Object.keys(c.perLot).filter(l => Math.abs(c.perLot[l].excl) > 0.005).map(l => lotName(Number(l))).join(", ");
-        return `<tr><td class="num">${v.nr === 0 ? "V" : v.nr}</td><td class="num">${fmtLong(v.datum)}</td><td>${esc(v.omschrijving || VORD_SOORT[v.soort])}${v.factuurnummer ? `<small class="muted" style="display:block">factuur ${esc(v.factuurnummer)}</small>` : ""}</td><td class="muted" style="font-size:12px;max-width:260px">${esc(lotsTxt)}</td><td class="r num">${eur2(excl)}</td><td class="r num">${eur2(btw)}</td><td class="r num"><b>${eur2(excl + btw)}</b></td><td><span class="pill st-${vordPillKl(v, bet[v.id])}">${vordStatusTxt(v, bet[v.id])}</span>${bet[v.id].deels ? `<small class="muted" style="display:block">nog open ${eur2(bet[v.id].open)}</small>` : ""}</td></tr>`; }).join("") || `<tr><td class="muted" colspan="8">Nog geen facturen.</td></tr>`}
+        return `<tr><td class="num">${split ? `<small class="muted" style="display:block">${esc(vnNaam(vnVord(v)))}</small>` : ""}${v.nr === 0 ? "V" : v.nr}</td><td class="num">${fmtLong(v.datum)}</td><td>${esc(v.omschrijving || VORD_SOORT[v.soort])}${v.factuurnummer ? `<small class="muted" style="display:block">factuur ${esc(v.factuurnummer)}</small>` : ""}</td><td class="muted" style="font-size:12px;max-width:260px">${esc(lotsTxt)}</td><td class="r num">${eur2(excl)}</td><td class="r num">${eur2(btw)}</td><td class="r num"><b>${eur2(excl + btw)}</b></td><td><span class="pill st-${vordPillKl(v, bet[v.id])}">${vordStatusTxt(v, bet[v.id])}</span>${bet[v.id].deels ? `<small class="muted" style="display:block">nog open ${eur2(bet[v.id].open)}</small>` : ""}</td></tr>`; }).join("") || `<tr><td class="muted" colspan="8">Nog geen facturen.</td></tr>`}
       ${(() => {   // 1.48.3: ook wat al gefactureerd en betaald is (niet enkel wat nog moet)
         const som = (lijst, f = () => 1) => lijst.reduce((t, v) => { const c = calcs[v.id], k = f(v); t.excl += c.excl * k; t.btw += c.btw * k; t.incl += c.incl * k; return t; }, { excl: 0, btw: 0, incl: 0 });
         const rij = (label, t, extra = "") => `<tr class="tot"><td colspan="4"><b>${label}</b>${extra}</td><td class="r num"><b>${eur2(t.excl)}</b></td><td class="r num">${eur2(t.btw)}</td><td class="r num"><b>${eur2(t.incl)}</b></td><td></td></tr>`;
@@ -720,7 +750,7 @@ function vFacturatie(p) {
           + (openL.length ? rij("Nog te betalen (verzonden)", som(openL, (v) => 1 - fBet(v))) : "")
           + (opg.length ? rij("Opgemaakt, nog niet verzonden", som(opg)) : ""); })()}
       <tr class="tot"><td colspan="4"><b>Nog te factureren (contract + meerwerk − gefactureerd/opgemaakt)</b></td><td class="r num"><b>${eur2(contract + meerwerk - gefact - open)}</b></td><td></td><td></td><td></td></tr></tbody></table></div></div>`;
-  return kpi + waarschuwing + finAfsluitingHtml(p, vs, calcs, contract + meerwerk - gefact - open) + (typeof cmPanelHtml === "function" ? cmPanelHtml(p, "facturatie") : "") + grid + (typeof vAfPanel === "function" ? vAfPanel(p) : "") + klant;   // 1.49: facturen van aannemers (af-beheer.js, script 047)
+  return kpi + waarschuwing + finAfsluitingHtml(p, vs, calcs, contract + meerwerk - gefact - open) + (typeof cmPanelHtml === "function" ? cmPanelHtml(p, "facturatie") : "") + vnLotPaneel(p, lots) + grid + (typeof vAfPanel === "function" ? vAfPanel(p) : "") + klant;   // 1.49: facturen van aannemers (af-beheer.js, script 047)
 }
 /* 1.87 (script 076): financiële afsluiting — zodra het project voorlopig opgeleverd is: per factuur betaald (op tijd of hoeveel
    dagen na de vervaldag, ook bij deelbetalingen), wat nog openstaat, wat nog op te maken of te factureren is, en de inhouding */
@@ -754,9 +784,12 @@ function restRegels(pid, soort, lots, calcs) {
     else rows.forEach((r, i) => { if (rests[i] > 1e-6) out.push({ lot: l, post_id: r.id, pct: rests[i] }); }); });
   return out;
 }
-function vordForm(pid, soort) {
+function vordForm(pid, soort, vnKeuze) {
   const p = S.projecten[pid]; const basis = lotBasis(pid); const vs = vordOf(pid); const calcs = {}; vs.forEach(v => calcs[v.id] = vordCalc(v));
-  const lots = Object.keys(basis).map(Number).sort((a, b) => a - b).filter(l => Math.abs(vordBase(basis, l, soort === "slotfactuur" ? "vordering" : soort)) > 0.005);
+  // 1.96 (script 084): de vordering hoort bij één vennootschap (BROS of BIGr) en krijgt enkel haar loten
+  const vn = vnKlaar() ? (vnKeuze || (vnVanProject(pid).length === 1 ? vnVanProject(pid)[0] : "bros")) : null;
+  const lots = Object.keys(basis).map(Number).sort((a, b) => a - b).filter(l => Math.abs(vordBase(basis, l, soort === "slotfactuur" ? "vordering" : soort)) > 0.005 && (!vn || vnLot(pid, l) === vn));
+  if (vn && !lots.length) return toast(`Er zijn geen loten die ${vnNaam(vn)} factureert${soort === "meerwerk" ? " met meerwerk" : ""}.`, 6000);
   const nextNr = soort === "voorschot" ? 0 : Math.max(0, ...vs.map(v => v.nr)) + 1;
   const isVoorschot = soort === "voorschot", isSlot = soort === "slotfactuur";
   const restLot = (l, srt) => { const base = vordBase(basis, l, srt); const inv = vs.reduce((s, v) => s + ((v.soort === "meerwerk") === (srt === "meerwerk") ? (calcs[v.id].perLot[l]?.excl || 0) : 0), 0); return base - inv; };
@@ -775,7 +808,7 @@ function vordForm(pid, soort) {
             return `<tr class="${dicht ? "pp-dicht" : ""}"><td><span class="muted num" style="font-size:11px">${esc(r.code || "")}</span> ${esc(r.omschrijving)}${r.locatie ? ` <small class="muted">· ${esc(r.locatie)}</small>` : ""}</td><td class="r num">${eur2(amt)}</td><td class="r num muted">${cum > 1e-6 ? pf(cum) : "—"}</td><td class="r" style="white-space:nowrap"><input class="inline num pp-in" name="pp_${r.id}" data-pp="${r.id}" data-lot="${l}" data-amt="${amt}" data-cum="${cum}" inputmode="decimal" autocomplete="off" ${dicht ? `disabled title="Volledig gefactureerd"` : ""}> %</td><td class="r num" data-ppeur="${r.id}">—</td></tr>`; }).join("") + `</tbody>`; }).join("")}
       <tfoot><tr><td><b>Totaal deze factuur</b></td><td></td><td></td><td></td><td class="r num"><b id="pp_tot">—</b></td></tr></tfoot></table></div>
       <small class="muted">Tab of Enter springt naar de volgende post. Een veld 'alle' in de lotrij vult elke post van dat lot. Rood = meer dan wat nog openstaat (of, bij 'klaar in totaal', minder dan wat al gefactureerd is).</small></div>`;
-  openModal({ voorschot: "Voorschotfactuur", vordering: "Nieuwe vordering", slotfactuur: "Slotfactuur", meerwerk: "Meerwerkfactuur" }[soort] + " — " + p.klant, `<div class="form-grid">
+  openModal({ voorschot: "Voorschotfactuur", vordering: "Nieuwe vordering", slotfactuur: "Slotfactuur", meerwerk: "Meerwerkfactuur" }[soort] + (vn && vnSplit(pid) ? " " + vnNaam(vn) : "") + " — " + p.klant, `<div class="form-grid">
       <div class="field"><label for="vo_oms">Omschrijving</label><input id="vo_oms" name="omschrijving" value="${esc(isVoorschot ? "Voorschot bij ondertekening" : isSlot ? "Slotfactuur bij oplevering" : "")}" placeholder="bv. Afwerking lot 8 en 9"></div>
       <div class="field"><label for="vo_datum">Datum</label><input id="vo_datum" name="datum" type="date" value="${todayIso}"></div>
       ${isVoorschot ? `<div class="field"><label for="vo_pct">Voorschot % op het contract</label><input id="vo_pct" name="pct" type="number" step="any" min="0" max="100" value="30"></div><div class="field"><label>Contract excl. btw</label><div class="num" style="padding:8px 0">${eur(lots.reduce((s, l) => s + basis[l].offerte, 0))}</div></div>`
@@ -804,7 +837,7 @@ function vordForm(pid, soort) {
       bedrag = d.bedrag == null || String(d.bedrag).trim() === "" ? null : Number(String(d.bedrag).replace(",", "."));
       if (bedrag != null && !isSlot) { if (!(bedrag > 0)) { toast("Vul een bedrag groter dan 0 in, of laat het veld leeg."); return false; } const fit = fitRegels(pid, soort, regels, bedrag, calcs); regels = fit.regels; if (Math.abs(fit.tekort) > 0.5) { fitMsg = ` — let op: ${eur(fit.tekort)} meer dan er nog openstaat voor deze loten; percentages op het maximum gezet`; kiesNa = fit.tekort > 0.5; } else fitMsg = ` — percentages afgeleid uit ${eur(bedrag)}`; }
       }
-      const { data: v, error } = await sb.from("vorderingen").insert({ project_id: pid, nr: nextNr, soort, omschrijving: d.omschrijving.trim(), datum: d.datum || null, status: "opgemaakt", bedrag_excl: bedrag }).select().single();
+      const { data: v, error } = await sb.from("vorderingen").insert({ project_id: pid, nr: nextNr, soort, omschrijving: d.omschrijving.trim(), datum: d.datum || null, status: "opgemaakt", bedrag_excl: bedrag, ...(vn ? { vennootschap: vn } : {}) }).select().single();
       if (error) { toast("Mislukt: " + error.message); return false; }
       S.vorderingen[v.id] = v;
       const r2 = await sb.from("vordering_regels").insert(regels.map(r => ({ vordering_id: v.id, lot: r.lot, post_id: r.post_id, pct: r.pct }))).select();
@@ -1025,7 +1058,7 @@ async function vordNaarYuki(vid) {
     yfProefTonen(j);
     return;
   }
-  toast(`In Yuki aangemaakt bij "Te verzenden"${j.bericht ? " — " + j.bericht : ""}. Verwerk ze in Yuki; het script koppelt de factuur daarna zoals gewoonlijk.`, 9000);
+  toast(`In Yuki${j.vennootschap && j.vennootschap !== "BROS" ? " van " + j.vennootschap : ""} aangemaakt bij "Te verzenden"${j.bericht ? " — " + j.bericht : ""}. Verwerk ze in Yuki; ${vnVord(v) === "bros" ? "het script koppelt de factuur daarna zoals gewoonlijk" : "vul daarna het factuurnummer in bij de vordering"}.`, 9000);
 }
 function yfProefTonen(j) {
   const html = `<p class="muted" style="font-size:13px">Er ging <b>niets</b> naar Yuki. Het Drive-script staat in proefmodus zolang de scripteigenschap <code>YUKI_FACTUUR_ADMIN_ID</code> niet ingevuld is.

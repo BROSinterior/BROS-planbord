@@ -122,11 +122,12 @@ function vArbeiders() {
 function arbVnPaneel(arbs) {
   const vns = Object.values(S.vennootschappen).sort((a, b) => (a.volgorde || 0) - (b.volgorde || 0));
   const wacht = (code) => Object.values(S.kastickets).filter(k => k.status === "goedgekeurd" && !k.gemaild_op && (k.vennootschap || "bros") === code).length;
-  return `<div class="panel" style="margin-top:16px"><div class="panel-head"><div><h3>Vennootschappen en agenda</h3><div class="muted" style="font-size:12px;margin-top:2px">De uitgaven van een arbeider gaan naar de Yuki-inbox van zijn vennootschap (kies ze per arbeider hieronder). Leeg bij BROS = de inbox uit het Drive-script.</div></div></div><div class="panel-body">
+  return `<div class="panel" style="margin-top:16px"><div class="panel-head"><div><h3>Vennootschappen en agenda</h3><div class="muted" style="font-size:12px;margin-top:2px">De uitgaven van een arbeider gaan naar de Yuki-inbox van zijn vennootschap (kies ze per arbeider hieronder). Leeg bij BROS = de inbox uit het Drive-script. De betaalgegevens van BIGr verschijnen bij facturen van BIGr in het klantenportaal en in de betaalherinneringen (die van BROS staan bij Instellingen).</div></div></div><div class="panel-body">
     ${vns.map(v => { const n = arbs.filter(u => u.active !== false && (u.vennootschap || "bros") === v.code).length, w = wacht(v.code);
       return `<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:6px 0;border-top:1px solid var(--line)"><b style="min-width:70px">${esc(v.naam)}</b><span class="muted" style="font-size:12px;min-width:90px">${n} ${n === 1 ? "arbeider" : "arbeiders"}</span>
         <label style="display:flex;gap:6px;align-items:center;font-size:13px">Yuki-inbox <input data-arb-inbox="${esc(v.code)}" type="email" value="${esc(v.yuki_inbox || "")}" placeholder="${v.code === "bros" ? "inbox uit het Drive-script" : "adres van de Yuki-inbox"}" style="width:220px"></label>
-        ${v.code !== "bros" && !v.yuki_inbox && (n || w) ? `<span class="pill" style="background:var(--crit-soft);color:var(--crit)">vul de inbox in${w ? ` — ${w} ${w === 1 ? "ticket wacht" : "tickets wachten"}` : ""}</span>` : ""}</div>`; }).join("")}
+        ${v.code !== "bros" && !v.yuki_inbox && (n || w) ? `<span class="pill" style="background:var(--crit-soft);color:var(--crit)">vul de inbox in${w ? ` — ${w} ${w === 1 ? "ticket wacht" : "tickets wachten"}` : ""}</span>` : ""}</div>
+        ${v.code !== "bros" && "iban" in v ? `<div style="display:flex;gap:8px;flex-wrap:wrap;margin:0 0 8px 80px;font-size:13px" title="Betaalgegevens op het klantenportaal en in betaalherinneringen bij facturen van ${esc(v.naam)}">${[["begunstigde", "Begunstigde", 200], ["iban", "IBAN", 190], ["bic", "BIC", 90], ["btw_nummer", "Btw-nummer", 140], ["adres", "Adres", 260]].map(([k, l, b]) => `<label style="display:flex;gap:4px;align-items:center">${l} <input data-vn-veld="${esc(v.code)}|${k}" value="${esc(v[k] || "")}" style="width:${b}px"></label>`).join("")}</div>` : ""}`; }).join("")}
     <div style="margin-top:14px;padding-top:10px;border-top:1px solid var(--line)"><b>Google-agenda "BROS - uitvoeringen"</b>
       <p class="muted" style="font-size:13px;margin:4px 0 8px">De taken van de arbeiders staan er vanzelf in (elk uur, en meteen na een wijziging), met het werfadres. Elke arbeider krijgt leesrecht op het Google-adres naast zijn naam (leeg = zijn login). Op werkdagen staat er om 17:30 "Uren en uitgaven ingeven": de arbeider zet op zijn gsm één keer de meldingen aan voor deze agenda (Google Agenda › Instellingen › BROS - uitvoeringen › Meldingen bij afspraken).</p>
       <button class="btn sm" data-arb="agenda-sync">Agenda nu bijwerken</button>${ARB.agendaMsg ? ` <span class="muted" style="font-size:13px">${esc(ARB.agendaMsg)}</span>` : ""}</div></div></div>`;
@@ -217,6 +218,13 @@ document.addEventListener("change", async (e) => {
     vn.disabled = true; const { data, error } = await sb.from("profiles").update(patch).eq("id", uid).select().maybeSingle(); vn.disabled = false;
     if (error) return toast(error.message, 7000); if (data) S.profiles[uid] = { ...S.profiles[uid], ...data };
     toast(patch.vennootschap ? `${arbNaam(uid)} valt nu onder ${arbVn(patch.vennootschap).naam}: zijn nieuwe uitgaven gaan naar die boekhouding.` : "Bewaard — de agenda wordt binnen het uur gedeeld (of klik op Agenda nu bijwerken).", 6000); render(); return;
+  }
+  const vv = e.target.closest && e.target.closest("[data-vn-veld]");   // 1.96 (script 084): betaalgegevens van een vennootschap
+  if (vv) {
+    const [code, k] = vv.dataset.vnVeld.split("|"); let w = vv.value.trim(); if (k === "iban" || k === "bic") w = w.toUpperCase();
+    if (k === "iban" && w && !/^[A-Z]{2}[0-9]{2}[A-Z0-9]{10,30}$/.test(w.replace(/\s+/g, ""))) { toast("Geen geldig IBAN."); return; }
+    vv.disabled = true; const { data, error } = await sb.from("vennootschappen").update({ [k]: w, updated_at: new Date().toISOString() }).eq("code", code).select().maybeSingle(); vv.disabled = false;
+    if (error) return toast(error.message, 7000); if (data) S.vennootschappen[code] = data; toast("Bewaard"); return;
   }
   const ib = e.target.closest && e.target.closest("[data-arb-inbox]");
   if (ib) {

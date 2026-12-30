@@ -509,12 +509,12 @@ function voorstelCard(v, withProject) {
   const vtAntw = v.bron === "aannemer" || !!v.bericht_id;   // antwoorden (script 042): aannemer, of klant met een gesprek
   return `<div class="panel voorstel ${v.urgentie === "hoog" ? "urgent" : ""}" style="margin-bottom:12px">
     <div class="panel-head"><div><div class="eyebrow">${v.urgentie === "hoog" ? `<span class="pill late">Dringend</span> ` : ""}${v.bron === "aannemer" ? `<span class="pill st-on_hold">Aannemer${v.contact_id && S.contacten[v.contact_id] ? " · " + esc(S.contacten[v.contact_id].naam) : ""}</span> ` : ""}${ONDERWERP[v.onderwerp] || esc(v.onderwerp)} · ${fmtLong(lokDag(v.created_at))}${withProject && p ? ` · <a href="#" data-open="${p.id}">${esc(projName(p))}</a>` : ""}</div><h3 style="margin-top:4px">${esc(v.titel)}</h3>${v.omschrijving ? `<div class="muted" style="font-size:13px;margin-top:4px">${esc(v.omschrijving)}</div>` : ""}</div>
-      <div class="actions" style="align-self:flex-start">${v.status === "open" ? `${vtAntw ? `<button class="btn sm primary" data-act="vt-antw" data-id="${v.id}">Beantwoorden…</button>` : ""}<button class="btn sm ${vtAntw ? "" : "primary"}" data-act="vt-ok" data-id="${v.id}">Bevestigen</button><button class="btn sm" data-act="vt-edit" data-id="${v.id}">Aanpassen…</button><button class="btn sm ghost danger" data-act="vt-nee" data-id="${v.id}">Weigeren</button>` : `<span class="pill ${v.status === "bevestigd" ? "done" : v.status === "beantwoord" ? "st-afgerond" : "kl"}">${VT_STATUS[v.status] || esc(v.status)}${v.beoordeeld_door ? " · " + esc(userById(v.beoordeeld_door).name) : ""}</span>${vtAntw ? `<button class="btn sm ghost" data-act="vt-antw" data-id="${v.id}" style="margin-left:6px">${v.bros_antwoord ? "Opnieuw antwoorden…" : "Antwoorden…"}</button>` : ""}`}</div></div>
+      <div class="actions" style="align-self:flex-start">${v.status === "open" ? `${vtAntw ? `<button class="btn sm primary" data-act="vt-antw" data-id="${v.id}">Beantwoorden…</button>` : ""}<button class="btn sm ${vtAntw ? "" : "primary"}" data-act="vt-ok" data-id="${v.id}">Bevestigen</button>${schemaV() >= 85 ? `<button class="btn sm" data-act="vt-aan" data-id="${v.id}" title="Als werfpunt (na de oplevering: naservicepunt) doorgeven aan een aannemer">Aan aannemer…</button>` : ""}<button class="btn sm" data-act="vt-edit" data-id="${v.id}">Aanpassen…</button><button class="btn sm ghost danger" data-act="vt-nee" data-id="${v.id}">Weigeren</button>` : `<span class="pill ${v.status === "bevestigd" ? "done" : v.status === "beantwoord" ? "st-afgerond" : "kl"}">${VT_STATUS[v.status] || esc(v.status)}${v.beoordeeld_door ? " · " + esc(userById(v.beoordeeld_door).name) : ""}</span>${vtAntw ? `<button class="btn sm ghost" data-act="vt-antw" data-id="${v.id}" style="margin-left:6px">${v.bros_antwoord ? "Opnieuw antwoorden…" : "Antwoorden…"}</button>` : ""}`}</div></div>
     <div class="panel-body" style="display:grid;grid-template-columns:1fr 1fr;gap:12px;font-size:13px">
       ${v.bron === "aannemer" ? `<div style="grid-column:1/-1"><div class="eyebrow">Vraag of melding van de aannemer</div><div style="white-space:pre-wrap;margin-top:4px">${esc(v.vraag) || "<span class='muted'>(geen toelichting)</span>"}</div><div class="muted" style="font-size:12px;margin-top:6px">${vtAntw ? "Beantwoorden: je antwoord komt in zijn portaal en per mail (met of zonder taak). Bevestigen maakt er enkel een taak van." : "Bevestigen maakt er een taak van; weigeren met een reden = je antwoord aan de aannemer (hij leest het in zijn portaal)."}</div></div>` : `<div><div class="eyebrow">Vraag van de klant</div><div style="white-space:pre-wrap;margin-top:4px">${esc(v.vraag)}</div></div>
       <div><div class="eyebrow">Antwoord van de assistent</div><div style="white-space:pre-wrap;margin-top:4px;color:var(--ink-2)">${esc(v.antwoord)}</div></div>`}
       ${v.bros_antwoord ? `<div style="grid-column:1/-1;border-left:3px solid var(--accent);padding:6px 10px;background:var(--accent-soft);border-radius:6px"><div class="eyebrow">Antwoord van BROS${v.beantwoord_door ? " · " + esc(userById(v.beantwoord_door).name) : ""}${v.beantwoord_op ? " · " + fmtLong(lokDag(v.beantwoord_op)) : ""}</div><div style="white-space:pre-wrap;margin-top:4px">${esc(v.bros_antwoord)}</div></div>` : ""}
-      <div class="muted" style="grid-column:1/-1">Voorgesteld: <b>${esc(wie)}</b>${v.eind ? ` · tegen ${fmtLong(v.eind)}` : ""}${v.taak_id && S.taken[v.taak_id] ? ` · <a href="#" data-edit-task="${v.taak_id}">taak openen</a>` : ""}${v.reden ? ` · reden: ${esc(v.reden)}` : ""}</div>
+      <div class="muted" style="grid-column:1/-1">Voorgesteld: <b>${esc(wie)}</b>${v.eind ? ` · tegen ${fmtLong(v.eind)}` : ""}${v.taak_id && S.taken[v.taak_id] ? ` · <a href="#" data-edit-task="${v.taak_id}">taak openen</a>` : ""}${v.doorgegeven_aan ? ` · doorgegeven aan <b>${esc((S.contacten[v.doorgegeven_aan] || {}).naam || "de aannemer")}</b>${v.vaststelling_id ? " als werfpunt" + (S.vaststellingen && S.vaststellingen[v.vaststelling_id] ? " V-" + String(S.vaststellingen[v.vaststelling_id].nr || 0).padStart(3, "0") : "") : v.naservice_id ? " als naservicepunt" : ""}` : ""}${v.reden ? ` · reden: ${esc(v.reden)}` : ""}</div>
     </div></div>`;
 }
 function vVoorstellen() {
@@ -545,6 +545,44 @@ function voorstelForm(v) {
     <div class="field"><label for="vt_fase">Fase</label><select id="vt_fase" name="fase"><option value="">— huidige fase van het project —</option>${opts(fasenList().map(f => [f.nr, f.nr + " · " + f.naam]), p?.fase_nr || "")}</select></div>
     <div class="field span2"><div class="muted" style="font-size:13px"><b>Vraag:</b> ${esc(v.vraag)}<br><b>Antwoord:</b> ${esc(v.antwoord)}</div></div>
   </div>`, { saveLabel: "Bevestigen", onSave: async (d) => { await voorstelBevestig(v.id, { titel: d.titel.trim(), assignee: d.assignee || null, eind: d.eind || null, fase: d.fase ? Number(d.fase) : null }); } });
+}
+/* 1.97 (script 085): een vraag of klacht meteen doorgeven aan een aannemer — als werfpunt, of na de voorlopige oplevering als
+   naservicepunt. De aannemer krijgt een mail en volgt het op in zijn portaal; de klant die het meldde ziet het punt (zonder naam). */
+function voorstelAannemerForm(v) {
+  const p = S.projecten[v.project_id]; if (!p) return;
+  const opgeleverd = !!p.voorlopig_opgeleverd_op; const wie = v.bron === "aannemer" ? "de aannemer die het vroeg" : "de klant";
+  const opProject = contactsOf(p.id).filter(x => !["bouwheer", "contactpersoon"].includes(x.rol) && x.c.soort !== "klant" && x.c.actief !== false).map(x => x.c);
+  const ids = new Set(opProject.map(c => c.id));
+  const andere = Object.values(S.contacten).filter(c => c.soort !== "klant" && c.actief !== false && !ids.has(c.id)).sort((a, b) => (a.naam || "").localeCompare(b.naam || ""));
+  const optie = (c) => `<option value="${c.id}">${esc(contactLabel(c))}${c.vakgebied ? " · " + esc(c.vakgebied) : ""}${c.email ? "" : " (geen e-mail)"}</option>`;
+  const standaardAntw = v.bron === "aannemer" ? "Bedankt voor je melding. We hebben het doorgegeven en volgen het op." : "Bedankt voor je melding. We hebben de vakman ingeschakeld; je volgt het op in je portaal" + (opgeleverd ? " onder Naservice." : " onder Werf.");
+  openModal("Doorgeven aan een aannemer — " + v.titel, `<div class="form-grid">
+    <div class="field span2"><div class="muted" style="font-size:13px;white-space:pre-wrap"><b>${v.onderwerp === "klacht" ? "Klacht" : "Vraag"} van ${esc(wie)}:</b> ${esc(v.vraag || v.titel)}</div></div>
+    <div class="field span2"><label for="vd_aan">Aannemer</label><select id="vd_aan" name="contact" required><option value="">— kies —</option>${opProject.length ? `<optgroup label="Op dit project">${opProject.map(optie).join("")}</optgroup>` : ""}${andere.length ? `<optgroup label="Andere aannemers (worden aan het project gekoppeld)">${andere.map(optie).join("")}</optgroup>` : ""}</select></div>
+    <div class="field span2"><label for="vd_titel">${opgeleverd ? "Naservicepunt" : "Werfpunt"}</label><input id="vd_titel" name="titel" value="${esc(v.titel)}" required maxlength="160"></div>
+    <div class="field span2"><label for="vd_oms">Omschrijving voor de aannemer</label><textarea id="vd_oms" name="omschrijving" rows="4">${esc(v.vraag || v.omschrijving || "")}</textarea><small class="muted">De aannemer leest dit in zijn portaal en in de mail.${v.bron !== "aannemer" ? " De klant ziet het punt ook, zonder de naam van de aannemer." : ""}</small></div>
+    ${opgeleverd ? `<div class="field span2"><p class="muted" style="margin:0;font-size:13px">Het project is voorlopig opgeleverd: het wordt een <b>naservicepunt</b>, meteen toegewezen aan de aannemer. Hij plant de herstelling in en meldt ze opgelost in zijn portaal.</p></div>`
+      : `<div class="field"><label for="vd_dl">Op te lossen tegen</label><input id="vd_dl" name="deadline" type="date" value="${esc(v.eind || "")}"></div>`}
+    <div class="field span2"><label class="sw-row"><input type="checkbox" class="sw" name="antw_aan" value="1" checked><span><b>Ook ${esc(wie)} antwoorden</b><small class="muted" style="display:block">In het portaal en per mail.</small></span></label>
+      <textarea name="antwoord" rows="3" style="margin-top:6px">${esc(standaardAntw)}</textarea></div>
+  </div>`, { wide: true, saveLabel: "Doorgeven", onSave: async (d) => {
+    if (!d.contact) { toast("Kies een aannemer."); return false; }
+    const antw = d.antw_aan ? (d.antwoord || "").trim() : "";
+    const { data, error } = await sb.rpc("voorstel_doorgeven", { p_id: v.id, p_contact: d.contact, p_titel: (d.titel || "").trim() || null, p_omschrijving: (d.omschrijving || "").trim() || null, p_deadline: d.deadline || null, p_antwoord: antw || null });
+    if (error) { toast("Doorgeven mislukt: " + error.message, 7000); return false; }
+    if (data) S.taak_voorstellen[data.id] = data;
+    ["project_contacten", "vaststellingen", "taken", "naservice_punten", "naservice_gebeurtenissen"].forEach(t => { if (S[t]) refetch(t).catch(() => { }); });
+    if (antw && v.bron !== "aannemer") refetch("assistent_berichten").catch(() => { });
+    render();
+    const c = S.contacten[d.contact] || {}; let mail = "";
+    if (driveReady()) {
+      try { const j = data && data.vaststelling_id ? await driveCall("werfpuntdoorgeven", { id: data.vaststelling_id }) : data && data.naservice_id ? await driveCall("naservicemail", { id: data.naservice_id }) : null;
+        mail = j && j.naar ? " · gemaild naar " + (Array.isArray(j.naar) ? j.naar.join(", ") : j.naar) : j && j.waarschuwing ? " · " + j.waarschuwing : ""; }
+      catch (e) { mail = " · mail aan de aannemer niet verstuurd: " + (e.message || e); }
+      if (antw) { try { await driveCall("antwoordmail", { id: v.id }); } catch (e) { mail += " · antwoord niet gemaild: " + (e.message || e); } }
+    } else mail = " · niet gemaild (Drive-script niet ingesteld)";
+    toast(`Doorgegeven aan ${c.naam || "de aannemer"} als ${data && data.naservice_id ? "naservicepunt" : "werfpunt"}${mail}`, 8000);
+  } });
 }
 /* antwoorden (script 042): het antwoord gaat naar het portaal (aannemer: onder zijn vraag; klant: in zijn gesprek) en per mail */
 function voorstelAntwoordForm(v) {

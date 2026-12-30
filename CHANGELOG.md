@@ -2,6 +2,40 @@
 
 De nieuwste versie staat bovenaan. (Vanaf 1.48 houdt `version.json` enkel de laatste versie bij; het Planbord vraagt dat bestand elke 5 minuten op.)
 
+## 1.97.0 — 2026-12-30 (databasescript 085, nieuwe Code.gs, pushen)
+
+**Vragen en klachten meteen doorgeven aan een aannemer** (Voorstellen › Aan aannemer…).
+- Een vraag of klacht van een klant (via de assistent) of van een aannemer kan je nu ook aan een aannemer koppelen. Tot nu kon dat enkel als taak voor iemand van het team.
+- **Werfpunt** voor de aannemer met omschrijving en deadline:
+  - Een klacht of een dringende vraag krijgt prioriteit hoog.
+  - De aannemer krijgt een mail, ziet het in zijn portaal en meldt het opgelost met een foto. BROS keurt het af, zoals bij alle werfpunten.
+- **Na de voorlopige oplevering** wordt het een naservicepunt, meteen toegewezen aan de aannemer. Hij krijgt de gewone naservicemail.
+- Staat de aannemer nog niet op het project, dan wordt hij er automatisch aan gekoppeld.
+- **De klant** ziet het punt en de stand ervan in zijn portaal, zonder de naam van de aannemer. Gewone naservicepunten tonen de uitvoerder zoals vroeger.
+- Optioneel stuur je meteen een antwoord aan wie de vraag stelde, in het portaal en per mail.
+- In de lijst Voorstellen staat bij de vraag "doorgegeven aan … als werfpunt".
+- **Tests:** `tests/t97.py` (25 controles).
+
+## 1.96.0 — 2026-12-23 (databasescript 084, nieuwe Code.gs, pushen) — pakket B, stap 1
+
+**Facturatie per vennootschap: BROS en BIGr.**
+- **Per lot kiezen wie factureert** (Facturatie › Wie factureert welk lot): geen keuze = BROS.
+  - Een lot dat al in een factuur staat, ligt vast.
+  - De databank bewaakt dat een vordering enkel loten van haar eigen vennootschap bevat.
+- **Vorderingen per vennootschap**:
+  - Factureert een project via twee vennootschappen, dan krijgt elke vennootschap haar eigen knoppen: voorschot, vordering, meerwerk en slotfactuur.
+  - Een nieuwe vordering bevat enkel de loten van die vennootschap.
+  - In de vorderingsstaat draagt elke vordering een label (BROS of BIGr). De cellen van loten van de andere vennootschap zijn niet invulbaar.
+- **Yuki per vennootschap**:
+  - "Naar Yuki" stuurt een BIGr-factuur naar de Yuki van BIGr, via de scripteigenschappen `YUKI_BIGR_API_KEY` en `YUKI_BIGR_FACTUUR_ADMIN_ID`. Zonder die eigenschappen draait het als proef en gaat er niets naar Yuki.
+  - De betaalopvolging vraagt bij een BIGr-factuur het openstaande bedrag aan de Yuki van BIGr. Test de koppeling in de editor met `yukiApiTestBigr()`.
+  - Factuurnummers zijn uniek per vennootschap en koppelen kan enkel binnen dezelfde vennootschap.
+  - De Yuki-mails ("Factuur van BROS") blijven enkel voor BROS. Het nummer van een BIGr-factuur vul je in bij de vordering.
+- **Betaalgegevens van BIGr** (Meer › Arbeiders › Vennootschappen: begunstigde, IBAN, BIC, btw-nummer, adres):
+  - Ze verschijnen bij BIGr-facturen in het klantenportaal (ook in de betaal-QR) en in de betaalherinneringen.
+  - Zonder IBAN van BIGr toont het portaal nooit de rekening van BROS, maar verwijst het naar de factuur.
+- **Tests:** `tests/t96.py` (37 controles).
+
 ## 1.95.0 — 2026-12-23 (databasescript 083, nieuwe Code.gs, pushen)
 
 **Werkportaal: de werkdag van de arbeider.**
