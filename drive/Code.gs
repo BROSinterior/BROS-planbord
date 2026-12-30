@@ -1022,16 +1022,49 @@ function uitvoeringenAgenda(opt) {
   if (!cal) return res;
   res.agenda = cal.getName();
   const evVan = (eid) => { if (!eid) return null; try { return cal.getEventById(eid); } catch (e) { return null; } };
+  // 1.99: item van een ingeplande dag weg — en in die inzet vergeten (als ze nog naar dit item wees), zodat het terugkomt als het weer nodig is
+  const dagWeg = (ev) => { const iid = ev.getTag("pbInzet"), eid = ev.getId(); ev.deleteEvent(); res.verwijderd++;
+    if (iid) { try { pbAdmin("/rest/v1/inzet?id=eq." + iid + "&agenda_event_id=eq." + encodeURIComponent(eid), "patch", { agenda_event_id: null, agenda_hash: null }, "return=minimal"); } catch (e) { } } };
   // 1. taak verwijderd (actie met het agenda-item van vóór het verwijderen): enkel een item met het merkteken van die taak
-  if (opt.id && !taken.length && opt.event) { const ev = evVan(opt.event); if (ev && ev.getTag("pbTaak") === opt.id) { ev.deleteEvent(); res.verwijderd++; } return res; }
+  if (opt.id && !taken.length && opt.event) { const ev = evVan(opt.event); if (ev && ev.getTag("pbTaak") === opt.id) { ev.deleteEvent(); res.verwijderd++; }
+    try { cal.getEvents(uitvDatum(vanaf, "00:00"), uitvDatum(uitvPlus(vandaag, UITV.VOORUIT), "23:59")).forEach(e2 => { if (e2.getTag("pbDag") === opt.id) dagWeg(e2); }); } catch (e) { }   // 1.99: ook de items per dag
+    return res; }
   // 2. niet meer voor een (actieve) arbeider, geen datum meer of lang voorbij: weg uit de agenda
   metEvent.forEach(t => { try { const ev = evVan(t.uitvoering_event_id); if (ev) { ev.deleteEvent(); res.verwijderd++; }
     pbAdmin("/rest/v1/taken?id=eq." + t.id, "patch", { uitvoering_event_id: null, uitvoering_hash: null }); } catch (e) { Logger.log("Uitvoering weg " + t.id + ": " + e); } });
   // 3. nieuw of gewijzigd
   const projs = pbIn("/rest/v1/projecten?", "id", goed.map(t => t.project_id), "&select=id,nummer,klant,naam,adres,postcode,gemeente");
-  let inzet = []; try { inzet = goed.length ? pbIn("/rest/v1/inzet?", "taak_id", goed.map(t => t.id), "&select=taak_id,user_id,datum,uren&order=datum.asc") : []; } catch (e) { inzet = []; }   // 1.98 (script 086)
+  // 1.98 (script 086): inzet per dag · 1.99 (script 087): met agenda_event_id → per ingeplande dag een eigen item
+  let inzet = [], perDag = false;
+  try { inzet = goed.length ? pbIn("/rest/v1/inzet?", "taak_id", goed.map(t => t.id), "&select=id,taak_id,user_id,datum,uren,agenda_event_id,agenda_hash&order=datum.asc") : []; perDag = true; }
+  catch (e) { try { inzet = goed.length ? pbIn("/rest/v1/inzet?", "taak_id", goed.map(t => t.id), "&select=taak_id,user_id,datum,uren&order=datum.asc") : []; } catch (x) { inzet = []; } }
   let n = 0;
   goed.forEach(t => {
+    const eigen = inzet.filter(i => i.taak_id === t.id && i.user_id === t.assignee);
+    if (perDag && eigen.length) {   // per ingeplande dag een item; het item over de hele periode verdwijnt
+      if (t.uitvoering_event_id) { try { const ev = evVan(t.uitvoering_event_id); if (ev) { ev.deleteEvent(); res.verwijderd++; } pbAdmin("/rest/v1/taken?id=eq." + t.id, "patch", { uitvoering_event_id: null, uitvoering_hash: null }); } catch (e) { Logger.log("Uitvoering periode weg " + t.id + ": " + e); } }
+      const p = projs.find(x => x.id === t.project_id), arb = actief.find(a => a.id === t.assignee);
+      eigen.filter(i => i.datum >= vanaf && i.datum <= uitvPlus(vandaag, UITV.VOORUIT)).forEach(i => {
+        const sd = uitvSpec(Object.assign({}, t, { start: i.datum, eind: i.datum, afspraak_van: t.start === i.datum ? t.afspraak_van : null, afspraak_tot: t.start === i.datum ? t.afspraak_tot : null }), p, arb, [i]);
+        sd.titel += " · " + String(Number(i.uren)).replace(".", ",") + " u"; const hd = uitvHash(JSON.stringify(sd));
+        if (i.agenda_event_id && i.agenda_hash === hd) return;
+        if (++n > UITV.MAX) return;
+        try {
+          let ev = evVan(i.agenda_event_id); const nieuw = !ev;
+          try { ev = uitvZet(cal, ev, sd); } catch (e) { if (nieuw) throw e; try { ev.deleteEvent(); } catch (x) { } ev = uitvZet(cal, null, sd); }
+          ev.setTag("pbInzet", i.id); ev.setTag("pbDag", t.id);
+          pbAdmin("/rest/v1/inzet?id=eq." + i.id, "patch", { agenda_event_id: ev.getId(), agenda_hash: hd }, "return=minimal");
+          if (nieuw) res.gezet++; else res.gewijzigd++;
+        } catch (e) { Logger.log("Uitvoering dag " + i.id + ": " + e); res.fout = String(agendaFout(e).message).slice(0, 300); }
+      });
+      if (opt.id) {   // meteen na een wijziging: items van dagen die niet meer ingepland zijn, weg
+        try { const geldig = {}; eigen.forEach(i => { if (i.agenda_event_id) geldig[i.id] = i.agenda_event_id; });
+          (pbAdmin("/rest/v1/inzet?taak_id=eq." + t.id + "&select=id,agenda_event_id", "get") || []).forEach(i => { if (i.agenda_event_id) geldig[i.id] = i.agenda_event_id; });
+          cal.getEvents(uitvDatum(vanaf, "00:00"), uitvDatum(uitvPlus(vandaag, UITV.VOORUIT), "23:59")).forEach(ev => {
+            if (ev.getTag("pbDag") === t.id && geldig[ev.getTag("pbInzet")] !== ev.getId()) dagWeg(ev); }); } catch (e) { Logger.log("Uitvoering dagen opruimen " + t.id + ": " + e); }
+      }
+      return;
+    }
     const s = uitvSpec(t, projs.find(p => p.id === t.project_id), actief.find(a => a.id === t.assignee), inzet.filter(i => i.taak_id === t.id && i.user_id === t.assignee).sort((a, b) => a.datum.localeCompare(b.datum))); const h = uitvHash(JSON.stringify(s));
     if (t.uitvoering_event_id && t.uitvoering_hash === h) return;
     if (++n > UITV.MAX) return;   // de rest bij de volgende ronde
@@ -1043,12 +1076,18 @@ function uitvoeringenAgenda(opt) {
       if (nieuw) res.gezet++; else res.gewijzigd++;
     } catch (e) { Logger.log("Uitvoering " + t.id + ": " + e); res.fout = String(agendaFout(e).message).slice(0, 300); }
   });
+  if (opt.id && !goed.length && perDag) {   // 1.99: taak niet (meer) bij een actieve arbeider: ook de items per dag weg
+    try { cal.getEvents(uitvDatum(vanaf, "00:00"), uitvDatum(uitvPlus(vandaag, UITV.VOORUIT), "23:59")).forEach(ev => { if (ev.getTag("pbDag") === opt.id) dagWeg(ev); }); } catch (e) { Logger.log("Uitvoering dagen weg " + opt.id + ": " + e); }
+  }
   if (opt.id) return res;
   // 4. opruimen: items met het merkteken van een taak die er niet (meer) bij hoort — bv. een taak die verwijderd werd
   try {
     const ids = {}; goed.forEach(t => { ids[t.id] = 1; });
     const nu = {}; (pbAdmin("/rest/v1/taken?uitvoering_event_id=not.is.null&select=id,uitvoering_event_id&limit=3000", "get") || []).forEach(t => { nu[t.uitvoering_event_id] = t.id; });
+    const dagEv = {}; if (perDag) { try { (pbAdmin("/rest/v1/inzet?agenda_event_id=not.is.null&select=id,taak_id,agenda_event_id&limit=5000", "get") || []).forEach(i => { if (ids[i.taak_id]) dagEv[i.id] = i.agenda_event_id; }); } catch (e) { } }
     cal.getEvents(uitvDatum(vanaf, "00:00"), uitvDatum(uitvPlus(vandaag, UITV.VOORUIT), "23:59")).forEach(ev => {
+      const dagTag = ev.getTag("pbInzet");   // 1.99: item van een ingeplande dag — weg als die inzet er niet meer is (of een ander item kreeg)
+      if (dagTag) { if (perDag && dagEv[dagTag] !== ev.getId()) dagWeg(ev); return; }
       const tag = ev.getTag("pbTaak"); if (!tag) return;
       if (!ids[tag] || nu[ev.getId()] !== tag) { ev.deleteEvent(); res.verwijderd++; }
     });

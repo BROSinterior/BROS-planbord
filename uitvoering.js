@@ -9,6 +9,12 @@
      aannemers, taken zonder iemand, overbezette dagen, inzet tijdens afwezigheid.
    - Inzet per dag: klik op een arbeider bij een taak → uren per dag (de planeenheid voor arbeiders, tabel inzet).
    - Afwezigheden: verlof, ziek, opleiding per persoon; feestdagen, bouwverlof en weerverlet voor iedereen.
+   1.99 (script 087):
+   - Per persoon is een weekbord: sleep een dag naar een andere dag of een andere arbeider, of sleep een taak uit
+     "Nog in te plannen" op een dag (de taak gaat naar die arbeider, met de resterende uren, max. 8 u). De periode van de
+     taak schuift mee als een dag erbuiten valt. Enkel op een computer (op een gsm: tik en kies).
+   - Projecten: per project en per taak gepland ↔ ingepland ↔ gewerkt (uren van de arbeiders, ook rijtijd).
+   - Controlelijst: ook dagen van de voorbije week die gepland waren maar waarvoor niets ingegeven werd.
    Op een smal scherm (gsm): een lijst per dag. Geladen vóór app.js; app.js roept vUitvoering aan.
    ===================================================================== */
 const UV = { week: null, weken: 1, modus: "werf", toonControle: true };
@@ -54,7 +60,8 @@ function uvChip(x, metProject) {
   const label = metProject ? esc((x.p.klant || projName(x.p)).slice(0, 22)) : esc(uvNaam(x));
   const extra = x.soort === "arbeider" ? (x.inzet ? ` <b>${nl(x.uren)} u</b>` : ` <span class="muted">periode</span>`) : ` <b style="color:${UV_BEV[x.bev][2]}">${UV_BEV[x.bev][0]}</b>`;
   const act = x.soort === "arbeider" ? `data-uv-inzet="${x.t.id}"` : `data-edit-task="${x.t.id}"`;
-  return `<button type="button" class="uv-chip${x.soort === "arbeider" && !x.inzet ? " uv-periode" : ""}${x.soort === "aannemer" ? " uv-aan" : ""}" ${act} title="${esc(titel)}" style="--k:${uvKleur(x.p.id)}">${label}${extra}</button>`;
+  const sleep = UV.modus === "persoon" && x.soort === "arbeider" && window.innerWidth >= 760 ? ` draggable="true" data-sleep="${x.inzet ? "inzet:" + ((Object.values(S.inzet).find(i => i.taak_id === x.t.id && i.user_id === x.wie && i.datum === x.d) || {}).id || "") : "taak:" + x.t.id}"` : "";
+  return `<button type="button"${sleep} class="uv-chip${x.soort === "arbeider" && !x.inzet ? " uv-periode" : ""}${x.soort === "aannemer" ? " uv-aan" : ""}" ${act} title="${esc(titel)}" style="--k:${uvKleur(x.p.id)}">${label}${extra}</button>`;
 }
 /* controlelijst: wat nog moet gebeuren voor de planning klopt (deze en volgende 2 weken) */
 function uvControle() {
@@ -72,7 +79,41 @@ function uvControle() {
     const som = inz.reduce((s, i) => s + Number(i.uren), 0); const afw = uvAfw(u.id, d);
     if (som > 8.01) l.push({ ernst: 0, html: `<b>${esc(u.name)}</b> · ${uvDagNaam(d)} ${fmt(d)}: ${nl(som)} u ingepland (meer dan 8 u)`, act: `data-uv-inzet="${inz[0].taak_id}"` });
     if (afw.length) l.push({ ernst: 0, html: `<b>${esc(u.name)}</b> · ${uvDagNaam(d)} ${fmt(d)}: ingepland tijdens ${esc(UV_AFW[afw[0].soort].toLowerCase())}${afw[0].notitie ? " (" + esc(afw[0].notitie) + ")" : ""}`, act: `data-uv-inzet="${inz[0].taak_id}"` }); }));
+  // 1.99: gepland maar niets ingegeven (voorbije 7 werkdagen)
+  for (let i = 1; i <= 7; i++) { const d = uvPlus(todayIso, -i); if (uvWeekend(d)) continue;
+    uvArbeiders().forEach(u => { const inz = Object.values(S.inzet || {}).filter(x => x.user_id === u.id && x.datum === d); if (!inz.length) return;
+      const ing = Object.values(S.werk_uren || {}).some(w => w.user_id === u.id && w.datum === d && w.status !== "teruggestuurd");
+      const wd = (S.werk_dagen || {})[u.id + "|" + d];
+      if (!ing && !(wd && wd.afgesloten_op)) l.push({ ernst: 0, html: `<b>${esc(u.name)}</b> · ${uvDagNaam(d)} ${fmt(d)}: ${nl(inz.reduce((s2, x) => s2 + Number(x.uren), 0))} u gepland, niets ingegeven`, act: `data-uv-inzet="${inz[0].taak_id}"` }); }); }
   return l.sort((a, b) => a.ernst - b.ernst);
+}
+/* 1.99: wat nog in te plannen is — taken van arbeiders zonder inzet, en taken met geplande uren zonder iemand (komende 6 weken) */
+function uvTeplannen() {
+  const tot = uvPlus(todayIso, 42);
+  return Object.values(S.taken || {}).filter(t => { const p = S.projecten[t.project_id]; if (!p || t.status === "done" || p.status === "afgerond" || p.status === "verloren" || p.intern) return false;
+    if (t.start && t.start > tot) return false; if (t.eind && t.eind < uvPlus(todayIso, -7)) return false;
+    const arb = t.assignee && (S.profiles[t.assignee] || {}).role === "arbeider";
+    return arb ? !uvInzetVan(t.id, t.assignee).length : (!t.assignee && !t.contact_id && Number(t.uren_gepland) > 0 && !!t.start); })
+    .sort((a, b) => (a.start || "9").localeCompare(b.start || "9"));
+}
+/* 1.99: gepland ↔ ingepland ↔ gewerkt per project en per taak (arbeiders) */
+function uvProjecten() {
+  const per = {};
+  Object.values(S.taken || {}).filter(t => t.assignee && (S.profiles[t.assignee] || {}).role === "arbeider" && S.projecten[t.project_id]).forEach(t => (per[t.project_id] = per[t.project_id] || []).push(t));
+  const wu = Object.values(S.werk_uren || {}).filter(w => w.status !== "teruggestuurd");
+  const pids = Object.keys(per).filter(pid => per[pid].some(t => t.status !== "done") || wu.some(w => w.project_id === pid && w.datum >= uvPlus(todayIso, -30))).sort((a, b) => projName(S.projecten[a]).localeCompare(projName(S.projecten[b])));
+  const kl = (gew, gep) => gep > 0 && gew > gep * 1.1 + 0.01 ? "color:var(--crit);font-weight:700" : gep > 0 && gew > gep * 0.9 ? "color:var(--warn)" : "";
+  if (!pids.length) return `<div class="panel"><div class="empty"><b>Nog geen taken van arbeiders</b>Wijs taken toe aan een arbeider en plan ze per dag in.</div></div>`;
+  return `<div class="tw"><table class="t"><thead><tr><th>Project / taak</th><th class="r">Gepland</th><th class="r">Ingepland</th><th class="r">Gewerkt</th><th class="r">Verschil</th></tr></thead><tbody>${pids.map(pid => {
+    const ts = per[pid].sort((a, b) => (a.start || "9").localeCompare(b.start || "9"));
+    const rij = (t) => { const gep = Number(t.uren_gepland) || 0, inz = uvInzetVan(t.id, t.assignee).reduce((s2, i) => s2 + Number(i.uren), 0), gew = wu.filter(w => w.taak_id === t.id).reduce((s2, w) => s2 + Number(w.uren), 0);
+      return { gep, inz, gew, html: `<tr><td style="padding-left:22px">${esc(t.titel)} <small class="muted">· ${esc(((S.profiles[t.assignee] || {}).name || "").split(" ")[0])}${t.status === "done" ? " · klaar" : ""}</small></td><td class="r num">${nl(gep)} u</td><td class="r num ${Math.abs(inz - gep) > 0.01 && t.status !== "done" ? "" : "muted"}">${nl(inz)} u</td><td class="r num" style="${kl(gew, gep)}">${nl(gew)} u</td><td class="r num" style="${kl(gew, gep)}">${gew - gep > 0 ? "+" : ""}${nl(gew - gep)} u</td></tr>` }; };
+    const rs = ts.map(rij); const rijtijd = wu.filter(w => w.project_id === pid && w.soort === "rijtijd").reduce((s2, w) => s2 + Number(w.uren), 0);
+    const andere = wu.filter(w => w.project_id === pid && !w.taak_id && w.soort !== "rijtijd").reduce((s2, w) => s2 + Number(w.uren), 0);
+    const G = rs.reduce((s2, r) => s2 + r.gep, 0), I = rs.reduce((s2, r) => s2 + r.inz, 0), W = rs.reduce((s2, r) => s2 + r.gew, 0) + rijtijd + andere;
+    return `<tr class="tot" data-uvproj="${pid}"><td style="border-left:4px solid ${uvKleur(pid)}"><b>${esc(projName(S.projecten[pid]))}</b></td><td class="r num"><b>${nl(G)} u</b></td><td class="r num">${nl(I)} u</td><td class="r num" style="${kl(W, G)}"><b>${nl(W)} u</b></td><td class="r num" style="${kl(W, G)}">${W - G > 0 ? "+" : ""}${nl(W - G)} u</td></tr>${rs.map(r => r.html).join("")}
+      ${rijtijd ? `<tr><td style="padding-left:22px" class="muted">Rijtijd</td><td></td><td></td><td class="r num">${nl(rijtijd)} u</td><td></td></tr>` : ""}${andere ? `<tr><td style="padding-left:22px" class="muted">Andere uren (zonder taak)</td><td></td><td></td><td class="r num">${nl(andere)} u</td><td></td></tr>` : ""}`; }).join("")}</tbody></table></div>
+    <p class="muted" style="font-size:12px;margin:6px 2px 0">Gewerkt = ingediende en goedgekeurde uren van de arbeiders (rijtijd en uren zonder taak tellen mee bij het project). Oranje: meer dan 90 % van het geplande; rood: meer dan 10 % erover.</p>`;
 }
 function vUitvoering() {
   if (!uvKlaar()) return `<div class="page-head"><div><h1>Uitvoering</h1></div></div><div class="panel"><div class="empty"><b>Nog niet actief</b>Voer databasescript 086 uit in Supabase en herlaad.</div></div>`;
@@ -91,7 +132,13 @@ function vUitvoering() {
     rooster = `<div class="tw"><table class="t uv-tabel"><thead><tr><th class="uv-rij">Wie</th>${toon.map(kop).join("")}</tr></thead><tbody>${rijen.length ? rijen.map(r => `<tr><td class="uv-rij"><b>${esc(r.naam)}</b><small class="muted" style="display:block">${r.soort === "arbeider" ? "arbeider" : "aannemer"}</small></td>${toon.map(d => {
       const op = items.filter(x => x.d === d && x.soort === r.soort && x.wie === r.id); const afw = r.soort === "arbeider" ? uvAfw(r.id, d).filter(a => a.user_id) : [];
       const som = op.reduce((s, x) => s + (x.uren || 0), 0); const fout = r.soort === "arbeider" && (som > 8.01 || (afw.length && op.some(x => x.inzet)));
-      return `<td class="uv-cel${fout ? " uv-fout" : ""}${afw.length ? " uv-afw" : ""}">${afw.map(a => `<small class="uv-afwtag">${esc(UV_AFW[a.soort])}</small>`).join("")}${op.map(x => uvChip(x, true)).join("")}${r.soort === "arbeider" && op.some(x => x.inzet) ? `<small class="uv-som">${nl(som)} / 8 u</small>` : ""}</td>`; }).join("")}</tr>`).join("") : `<tr><td colspan="${toon.length + 1}" class="muted">Geen arbeiders of aannemers ingepland.</td></tr>`}</tbody></table></div>`;
+      return `<td class="uv-cel${fout ? " uv-fout" : ""}${afw.length ? " uv-afw" : ""}"${r.soort === "arbeider" ? ` data-drop="${r.id}|${d}"` : ""}>${afw.map(a => `<small class="uv-afwtag">${esc(UV_AFW[a.soort])}</small>`).join("")}${op.map(x => uvChip(x, true)).join("")}${r.soort === "arbeider" && op.some(x => x.inzet) ? `<small class="uv-som">${nl(som)} / 8 u</small>` : ""}</td>`; }).join("")}</tr>`).join("") : `<tr><td colspan="${toon.length + 1}" class="muted">Geen arbeiders of aannemers ingepland.</td></tr>`}</tbody></table></div>`;
+    const bak = uvTeplannen();
+    rooster = `<div class="panel" style="margin-bottom:12px"><div class="panel-head"><div><h3>Nog in te plannen <span class="cnt">${bak.length}</span></h3><div class="muted" style="font-size:12px;margin-top:2px">Sleep een taak op een dag van een arbeider: ze gaat naar hem, met de resterende uren (max. 8 u). Sleep een ingeplande dag naar een andere dag of arbeider om te verzetten.</div></div></div>
+      <div class="panel-body uv-bak">${bak.length ? bak.map(t => { const p = S.projecten[t.project_id]; const wie = t.assignee ? ((S.profiles[t.assignee] || {}).name || "").split(" ")[0] : "niemand";
+        return `<button type="button" class="uv-chip uv-periode" draggable="true" data-sleep="taak:${t.id}" ${t.assignee ? `data-uv-inzet="${t.id}"` : `data-edit-task="${t.id}"`} style="--k:${uvKleur(p.id)}" title="${esc(projName(p) + " · " + t.titel)}">${esc((p.klant || "").slice(0, 18))} · ${esc(t.titel.slice(0, 28))} <span class="muted">${nl(t.uren_gepland || 0)} u · ${esc(wie)}${t.start ? " · " + fmt(t.start) : ""}</span></button>`; }).join("") : `<span class="muted">Alles is ingepland.</span>`}</div></div>` + rooster;
+  } else if (UV.modus === "projecten") {
+    rooster = uvProjecten();
   } else {
     const pids = [...new Set(items.map(x => x.p.id))].sort((a, b) => projName(S.projecten[a]).localeCompare(projName(S.projecten[b])));
     rooster = `<div class="tw"><table class="t uv-tabel"><thead><tr><th class="uv-rij">Werf</th>${toon.map(kop).join("")}</tr></thead><tbody>${pids.length ? pids.map(pid => { const p = S.projecten[pid];
@@ -103,7 +150,7 @@ function vUitvoering() {
     ${afwL.length ? `<div class="tw"><table class="t"><tbody>${afwL.map(a => `<tr><td class="num">${fmt(a.van)}${a.tot !== a.van ? " – " + fmt(a.tot) : ""}</td><td><b>${a.user_id ? esc((S.profiles[a.user_id] || {}).name || "—") : "Iedereen"}</b></td><td>${esc(UV_AFW[a.soort])}${a.notitie ? ` <span class="muted">· ${esc(a.notitie)}</span>` : ""}</td><td class="r"><button class="btn ghost sm danger" data-uv="afw-weg" data-id="${a.id}" aria-label="Verwijderen">✕</button></td></tr>`).join("")}</tbody></table></div>` : `<div class="empty">Geen afwezigheden gepland.</div>`}</div>`;
   const v = UV.week || uvMaandag(todayIso);
   return `<div class="page-head"><div><div class="eyebrow">${UV.weken === 1 ? "Week van " + fmtLong(v) : fmtLong(v) + " – " + fmtLong(uvPlus(v, 13))}</div><h1>Uitvoering</h1></div>
-      <div class="actions" style="flex-wrap:wrap"><div class="seg-row">${gsm ? "" : [["werf", "Per werf"], ["persoon", "Per persoon"]].map(([k, l]) => `<button class="btn sm ${UV.modus === k ? "primary" : ""}" data-uv="modus" data-m="${k}">${l}</button>`).join("")}</div>
+      <div class="actions" style="flex-wrap:wrap"><div class="seg-row">${gsm ? "" : [["werf", "Per werf"], ["persoon", "Per persoon"], ["projecten", "Projecten"]].map(([k, l]) => `<button class="btn sm ${UV.modus === k ? "primary" : ""}" data-uv="modus" data-m="${k}">${l}</button>`).join("")}</div>
         <button class="btn sm" data-uv="week" data-n="-1" aria-label="Vorige week">‹</button><button class="btn sm" data-uv="vandaag">Deze week</button><button class="btn sm" data-uv="week" data-n="1" aria-label="Volgende week">›</button>
         <button class="btn sm ${UV.weken === 2 ? "primary" : ""}" data-uv="weken">2 weken</button></div></div>
     <div class="muted" style="font-size:12px;margin:-6px 0 12px">Arbeider: <b>uren</b> = per dag ingepland, <span class="uv-periode" style="padding:0 6px;border-radius:6px">periode</span> = nog niet per dag (klik om in te plannen). Aannemer: <b style="color:var(--ok)">✓</b> bevestigd · <b style="color:var(--warn)">?</b> nog niet bevestigd · <b style="color:var(--crit)">✕</b> kan niet.</div>
@@ -165,6 +212,48 @@ document.addEventListener("click", async (e) => {
     ins.forEach(i => { i.value = ""; }); vrij.forEach(i => { let v = per; if (rest > 0 && v < 8) { const bij = Math.min(rest, 8 - v); v += bij; rest -= bij; } i.value = v ? String(v).replace(".", ",") : ""; i.dispatchEvent(new Event("input")); });
     return; }
 });
+/* 1.99: slepen in het weekbord (per persoon) */
+document.addEventListener("dragstart", (e) => { const el = e.target.closest && e.target.closest("[data-sleep]"); if (!el) return; e.dataTransfer.setData("text/plain", el.dataset.sleep); e.dataTransfer.effectAllowed = "move"; });
+document.addEventListener("dragover", (e) => { const c = e.target.closest && e.target.closest("[data-drop]"); if (!c) return; e.preventDefault(); document.querySelectorAll(".uv-over").forEach(x => x !== c && x.classList.remove("uv-over")); c.classList.add("uv-over"); });
+document.addEventListener("dragleave", (e) => { const c = e.target.closest && e.target.closest("[data-drop]"); if (c && !c.contains(e.relatedTarget)) c.classList.remove("uv-over"); });
+document.addEventListener("drop", async (e) => {
+  const c = e.target.closest && e.target.closest("[data-drop]"); if (!c) return; e.preventDefault(); c.classList.remove("uv-over");
+  const [uid, d] = c.dataset.drop.split("|"); const [soort, id] = String(e.dataTransfer.getData("text/plain") || "").split(":"); if (!id) return;
+  try { await uvVerzet(soort, id, uid, d); } catch (x) { toast((x && x.message) || String(x), 7000); }
+});
+async function uvVerzet(soort, id, uid, d) {
+  const naam = ((S.profiles[uid] || {}).name || "").split(" ")[0];
+  let t, uren;
+  if (soort === "inzet") {
+    const i = S.inzet[id]; if (!i) return; t = S.taken[i.taak_id]; if (!t) return;
+    if (i.user_id === uid && i.datum === d) return;
+    if (i.user_id !== uid) {   // naar een andere arbeider: de hele taak (en al haar ingeplande dagen) gaat mee
+      if (!confirm(`"${t.titel}" met al zijn ingeplande dagen naar ${naam}?`)) return;
+      await dbUpdate("taken", t.id, { assignee: uid });
+      const andere = uvInzetVan(t.id, i.user_id).filter(x => x.id !== i.id);
+      for (const x of andere) { const { data, error } = await sb.from("inzet").update({ user_id: uid }).eq("id", x.id).select().single(); if (error) throw error; S.inzet[x.id] = data; }
+    }
+    const bestaand = Object.values(S.inzet).find(x => x.taak_id === t.id && x.user_id === uid && x.datum === d && x.id !== i.id);
+    if (bestaand) {   // die dag stond de taak al: samenvoegen
+      const { data, error } = await sb.from("inzet").update({ uren: Math.min(14, Number(bestaand.uren) + Number(i.uren)) }).eq("id", bestaand.id).select().single(); if (error) throw error; S.inzet[bestaand.id] = data;
+      await sb.from("inzet").delete().eq("id", i.id); delete S.inzet[i.id];
+    } else { const { data, error } = await sb.from("inzet").update({ user_id: uid, datum: d }).eq("id", i.id).select().single(); if (error) throw error; S.inzet[i.id] = data; }
+    uren = Number(i.uren);
+  } else {
+    t = S.taken[id]; if (!t) return;
+    if (t.assignee !== uid) { if (t.assignee && !confirm(`"${t.titel}" van ${((S.profiles[t.assignee] || {}).name || "iemand anders")} naar ${naam}?`)) return; await dbUpdate("taken", t.id, { assignee: uid }); }
+    for (const x of Object.values(S.inzet).filter(x => x.taak_id === t.id && x.user_id !== uid)) { const { data, error } = await sb.from("inzet").update({ user_id: uid }).eq("id", x.id).select().single(); if (!error) S.inzet[x.id] = data; }
+    const al = uvInzetVan(t.id, uid).reduce((s2, x) => s2 + Number(x.uren), 0); const rest = (Number(t.uren_gepland) || 8) - al;
+    uren = Math.max(0.5, Math.min(8, rest > 0 ? rest : 8));
+    const bestaand = uvInzetVan(t.id, uid).find(x => x.datum === d); if (bestaand) { toast("Die dag staat al ingepland — pas de uren aan in de taak."); return; }
+    const { data, error } = await sb.from("inzet").insert({ taak_id: t.id, user_id: uid, datum: d, uren }).select().single(); if (error) throw error; S.inzet[data.id] = data;
+  }
+  // de periode van de taak schuift mee als de dag erbuiten valt
+  const t2 = S.taken[t.id]; const patch = {}; if (!t2.start || d < t2.start) patch.start = d; if (!t2.eind || d > t2.eind) patch.eind = d;
+  if (Object.keys(patch).length) await dbUpdate("taken", t.id, patch);
+  if (typeof arbNaTaak === "function") arbNaTaak({ ...S.taken[t.id], notitie: "~" }, S.taken[t.id]);   // agenda (per dag) bijwerken — na alle inzet-wijzigingen
+  render(); toast(`${t.titel}: ${uvDagNaam(d)} ${fmt(d)} · ${naam} · ${nl(uren)} u`);
+}
 document.addEventListener("toggle", (e) => { if (e.target && e.target.matches && e.target.matches("[data-uv-ctrl]")) UV.toonControle = e.target.open; }, true);
 (function () { if (document.getElementById("uv-stijl")) return; const st = document.createElement("style"); st.id = "uv-stijl";
   st.textContent = `.uv-tabel{table-layout:fixed;min-width:760px}.uv-tabel th.uv-rij,.uv-tabel td.uv-rij{width:190px;vertical-align:top}.uv-dag{text-align:left;font-size:12px}.uv-dag small{display:block;color:var(--warn);font-weight:600}
@@ -172,4 +261,5 @@ document.addEventListener("toggle", (e) => { if (e.target && e.target.matches &&
 .uv-chip{display:block;width:100%;text-align:left;margin:2px 0;padding:3px 6px;border-radius:6px;border:1px solid var(--line);border-left:4px solid var(--k);background:var(--surface);font:inherit;font-size:12px;cursor:pointer;color:inherit;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .uv-chip:hover{border-color:var(--k)}.uv-periode{border-style:dashed !important;border-left-style:solid !important;opacity:.85}.uv-aan{background:var(--surface-2)}.uv-som{display:block;font-size:11px;color:var(--muted);text-align:right}.uv-afwtag{display:block;font-size:11px;color:var(--crit);font-weight:600}
 .uv-ctrl{margin:0;padding:0;list-style:none}.uv-ctrl li{padding:5px 0;border-top:1px solid var(--line);font-size:13px}.uv-ctrl li:first-child{border-top:0}.uv-ctrl li.e0{border-left:3px solid var(--crit);padding-left:8px}.uv-ctrl li.e1{border-left:3px solid var(--warn);padding-left:8px}.uv-ctrl li.e2{border-left:3px solid var(--line-2);padding-left:8px}.uv-ctrl a{color:inherit;text-decoration:none}
+.uv-over{outline:2px dashed var(--accent);outline-offset:-3px;background:var(--accent-soft) !important}.uv-bak{display:flex;flex-wrap:wrap;gap:6px}.uv-bak .uv-chip{display:inline-block;width:auto;max-width:360px}.uv-chip[draggable=true]{cursor:grab}
 .uv-lijst{padding:6px 0;border-top:1px solid var(--line)}.uv-lijst:first-child{border-top:0}.uv-lijst .uv-chip{display:inline-block;width:auto;margin-right:4px}`; document.head.appendChild(st); })();
