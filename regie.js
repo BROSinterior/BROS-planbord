@@ -157,8 +157,8 @@ function rgPrint(tid) {
   ${tks.length ? `<h2>Materiaal (kastickets, aan kostprijs excl. btw)</h2><table><tbody>${tks.map(q => `<tr><td>${fmtLong(q.datum)}</td><td>${esc(q.winkel || "")} ${esc(q.omschrijving || "")}</td><td class="r">${eur2(rgExcl(q))}</td></tr>`).join("")}</tbody></table>` : ""}
   <h2>Samen</h2><table><tbody><tr><td>Werkuren ${nl(x.uren)} u × ${eur2(up)}</td><td class="r">${eur2(x.uren * up)}</td></tr>${k.rij && x.rijtijd ? `<tr><td>Rijtijd ${nl(x.rijtijd)} u × ${eur2(up)}</td><td class="r">${eur2(x.rijtijd * up)}</td></tr>` : ""}${k.uit ? `<tr><td>Materiaal</td><td class="r">${eur2(k.uit)}</td></tr>` : ""}<tr class="tot"><td>Totaal excl. btw</td><td class="r">${eur2(tot)}</td></tr></tbody></table>
   <div class="foot">BROS · urenstaat gegenereerd uit het BROS Planbord.</div>
-  <script>window.onload=()=>setTimeout(()=>window.print(),300)</script></body></html>`;
-  const w = window.open("", "_blank"); if (!w) return toast("Pop-up geblokkeerd — sta pop-ups toe voor het Planbord."); w.document.write(html); w.document.close();
+  </body></html>`;
+  const w = window.open("", "_blank"); if (!w) return toast("Pop-up geblokkeerd — sta pop-ups toe voor het Planbord."); w.document.write(html); w.document.close(); setTimeout(() => { try { w.focus(); w.print(); } catch (e) { } }, 400);   // 2.2: geen inline script (CSP)
 }
 document.addEventListener("click", async (e) => {
   const b = e.target.closest && e.target.closest("[data-rg-act]"); if (!b) return; e.preventDefault(); e.stopPropagation();

@@ -1,1 +1,1 @@
-{"version": "2.1.0", "date": "2026-12-31", "notes": "Urenstaat per taak van een arbeider: uren, rijtijd en tickets × 70 € naast de meetstaatprijs, vorderen als meerwerk in regie (script 089)"}
+{"version": "2.2.0", "date": "2026-12-31", "notes": "Beveiliging: tweestapsverificatie voor het team, Content-Security-Policy en geen CDN-scripts meer, beveiligingslogboek en inbraakalarm, aanvalsbank en XSS-proef in de tests (script 090)"}

@@ -124,7 +124,7 @@ function kzForm(k, pid) {
 }
 async function kzFotoUpload(pid, file) {
   const { blob, w, h } = await fotoVerklein(file, 1600, 0.82);
-  const path = `${pid}/keuzes/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.jpg`;
+  const path = `${pid}/keuzes/${Date.now()}-${typeof rndId === "function" ? rndId() : Date.now().toString(36) + Math.random().toString(36).slice(2, 10)}.jpg`;
   const { error } = await sb.storage.from("werf").upload(path, blob, { contentType: "image/jpeg", upsert: false });
   if (error) throw error;
   return { path, url: sb.storage.from("werf").getPublicUrl(path).data.publicUrl, w, h };

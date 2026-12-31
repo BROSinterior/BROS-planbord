@@ -76,7 +76,7 @@ function openDagen() {
 function render() {
   if (!S.session) return renderLogin();
   if (S.setPassword) return renderSetPassword();
-  if (!S.ready) { $("#app").innerHTML = S.loadError ? `<div class="login"><div class="card"><h1>Even geen verbinding</h1><p>${esc(S.loadError)}</p><button class="btn primary" onclick="location.reload()">Opnieuw proberen</button></div></div>` : `<div class="loading">Je werkportaal wordt geladen…</div>`; return; }
+  if (!S.ready) { $("#app").innerHTML = S.loadError ? `<div class="login"><div class="card"><h1>Even geen verbinding</h1><p>${esc(S.loadError)}</p><button class="btn primary" data-herlaad="1">Opnieuw proberen</button></div></div>` : `<div class="loading">Je werkportaal wordt geladen…</div>`; return; }
   if (S.me && S.me.role !== "arbeider") { $("#app").innerHTML = `<div class="login"><div class="card"><div class="brand" style="margin-bottom:14px"><span class="mark">BROS</span><span class="name">Werkportaal</span></div><h1>Dit is het werkportaal</h1><p>Je bent ingelogd met een login die hier niet hoort (${esc(S.me.role)}).</p><p><a class="btn primary" href="../">Naar het Planbord</a> <button class="btn ghost" data-act="logout">Uitloggen</button></p></div></div>`; return; }
   const nTerug = teruggestuurd().length;
   const nOpen = openDagen().length;
@@ -267,12 +267,12 @@ async function verklein(file, max = 1800, q = 0.85) {
   return new Promise(r => c.toBlob(b => r({ blob: b, w: c.width, h: c.height }), "image/jpeg", q));
 }
 async function uploadWerf(pid, file) {   // werfpunten en naservice: openbare werf-opslag, map <project>/arbeider/
-  const f = await verklein(file, 1600, 0.82); const path = `${pid}/arbeider/${Date.now()}-${Math.random().toString(36).slice(2, 7)}.jpg`;
+  const f = await verklein(file, 1600, 0.82); const path = `${pid}/arbeider/${Date.now()}-${typeof rndId === "function" ? rndId() : Date.now().toString(36) + Math.random().toString(36).slice(2, 10)}.jpg`;
   const { error } = await sb.storage.from("werf").upload(path, f.blob, { contentType: "image/jpeg" }); if (error) throw new Error("Foto uploaden mislukte: " + error.message);
   return { path, url: sb.storage.from("werf").getPublicUrl(path).data.publicUrl, w: f.w, h: f.h };
 }
 async function uploadTicket(file) {   // privé opslag: <eigen id>/<bestand>.jpg
-  const f = await verklein(file, 2000, 0.85); const path = `${S.session.user.id}/${Date.now()}-${Math.random().toString(36).slice(2, 7)}.jpg`;
+  const f = await verklein(file, 2000, 0.85); const path = `${S.session.user.id}/${Date.now()}-${typeof rndId === "function" ? rndId() : Date.now().toString(36) + Math.random().toString(36).slice(2, 10)}.jpg`;
   const { error } = await sb.storage.from("kastickets").upload(path, f.blob, { contentType: "image/jpeg" }); if (error) throw new Error("Foto uploaden mislukte: " + error.message);
   return { path };
 }

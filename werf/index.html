@@ -2,6 +2,8 @@
 <html lang="nl">
 <head>
 <meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https:; media-src 'self' blob: https:; connect-src 'self' https://*.supabase.co wss://*.supabase.co https://script.google.com https://script.googleusercontent.com https://*.googleusercontent.com https://*.googleapis.com; frame-src 'self' blob: https:; worker-src 'self' blob:; child-src 'self' blob: https:; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'">
+<meta name="referrer" content="strict-origin-when-cross-origin">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#1D1D1F">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -99,6 +101,7 @@
 <div id="app"></div>
 <div class="toast" id="toast"></div>
 <div class="lb" id="lb"></div>
+<script src="../beveiliging.js?v=2.2.0"></script>
 <script src="../vendor/supabase-2.45.4.js"></script>
 <script src="../config.js?v=1.85.0"></script>
 <script src="werf.js?v=1.87.0"></script>

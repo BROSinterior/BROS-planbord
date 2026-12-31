@@ -122,14 +122,14 @@ async function fotoVerklein(file, max = 1600, q = 0.82) {
 }
 async function fotoUpload(pid, vid, file) {
   const { blob, w, h } = await fotoVerklein(file);
-  const path = `${pid}/${vid}/${Date.now()}-${Math.random().toString(36).slice(2, 7)}.jpg`;
+  const path = `${pid}/${vid}/${Date.now()}-${typeof rndId === "function" ? rndId() : Date.now().toString(36) + Math.random().toString(36).slice(2, 10)}.jpg`;
   const { error } = await sb.storage.from("werf").upload(path, blob, { contentType: "image/jpeg", upsert: false });
   if (error) throw error;
   return { path, url: sb.storage.from("werf").getPublicUrl(path).data.publicUrl, w, h, op: new Date().toISOString() };
 }
 function fotoLightbox(url) {
   let lb = $("#lightbox"); if (!lb) { lb = document.createElement("div"); lb.id = "lightbox"; lb.className = "lightbox"; lb.onclick = () => lb.classList.remove("show"); document.body.appendChild(lb); }
-  lb.innerHTML = `<img src="${esc(safeSrc(url))}" alt=""><a class="btn sm" href="${esc(safeUrl(url))}" target="_blank" rel="noopener" onclick="event.stopPropagation()">Origineel openen</a>`; lb.classList.add("show");
+  lb.innerHTML = `<img src="${esc(safeSrc(url))}" alt=""><a class="btn sm" href="${esc(safeUrl(url))}" target="_blank" rel="noopener" data-stop="1">Origineel openen</a>`; lb.classList.add("show");
 }
 function vsCard(v, withProject) {
   const fotos = v.fotos || []; const wie = vsWie(v);
@@ -267,8 +267,8 @@ const plansOf = (pid) => Object.values(S.werfplannen).filter(x => x.project_id =
 const planPin = (v, dim) => `<span class="pin vs-${v.status} ${dim ? "dim" : ""}" style="left:${Number(v.plan_x) * 100}%;top:${Number(v.plan_y) * 100}%" data-act="vs-open" data-id="${v.id}" title="${esc(vsNr(v) + " · " + (v.titel || v.omschrijving || ""))}">${v.nr || "•"}</span>`;
 async function loadPdfJs() {
   if (window.pdfjsLib) return window.pdfjsLib;
-  await new Promise((res, rej) => { const el = document.createElement("script"); el.src = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"; el.onload = res; el.onerror = () => rej(new Error("pdf.js kon niet geladen worden")); document.head.appendChild(el); });
-  window.pdfjsLib.GlobalWorkerOptions.workerSrc = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+  await new Promise((res, rej) => { const el = document.createElement("script"); el.src = "vendor/pdfjs-3.11.174.min.js"; el.onload = res; el.onerror = () => rej(new Error("pdf.js kon niet geladen worden")); document.head.appendChild(el); });
+  window.pdfjsLib.GlobalWorkerOptions.workerSrc = "vendor/pdfjs-3.11.174.worker.min.js";
   return window.pdfjsLib;
 }
 /* pdf → één jpeg per pagina (max. 10 pagina's, langste zijde 2600 px); afbeelding → verkleind */
@@ -357,7 +357,7 @@ function wbForm(b = {}, pid) {
 const wvOf = (pid) => Object.values(S.werfverslagen).filter(w => w.project_id === pid).sort((a, b) => (b.nr || 0) - (a.nr || 0));
 async function loadJsPdf() {
   if (window.jspdf && window.jspdf.jsPDF) return window.jspdf.jsPDF;
-  await new Promise((res, rej) => { const el = document.createElement("script"); el.src = "https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"; el.onload = res; el.onerror = () => rej(new Error("jsPDF kon niet geladen worden")); document.head.appendChild(el); });
+  await new Promise((res, rej) => { const el = document.createElement("script"); el.src = "vendor/jspdf-2.5.1.umd.min.js"; el.onload = res; el.onerror = () => rej(new Error("jsPDF kon niet geladen worden")); document.head.appendChild(el); });
   return window.jspdf.jsPDF;
 }
 /* afbeelding van een url → jpeg-dataURL (verkleind), via canvas; mislukt → null */

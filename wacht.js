@@ -244,7 +244,7 @@ function acctMenu() {
   const menu = S.acctOpen ? `<div class="acct-menu" role="menu" aria-label="Account">
       <div class="acct-kop"><b>${esc(S.me.name || "")}</b><small>${esc(S.me.email || "")}${S.me.role ? " · " + esc(S.me.role) : ""}</small></div>
       ${item('data-nav="team"', "👥", "Team", S.view === "team")}${typeof vFunctiekaart === "function" ? item('data-nav="functiekaart"', "🗺", "Functiekaart", S.view === "functiekaart") : ""}${isBeheer() ? item('data-nav="instellingen"', "⚙︎", "Instellingen", S.view === "instellingen") : ""}${typeof tmReady === "function" && tmReady() ? item('data-act="tm-open"', "🧪", "Testmodus") : ""}
-      <hr>${item('data-act="change-password"', "🔑", "Wachtwoord wijzigen")}${item('data-act="logout"', "↩︎", "Uitloggen")}</div>` : "";
+      <hr>${item('data-act="change-password"', "🔑", "Wachtwoord wijzigen")}${typeof mfaAccount === "function" ? item('data-act="mfa-account"', "🛡", "Tweestapsverificatie") : ""}${item('data-act="logout"', "↩︎", "Uitloggen")}</div>` : "";
   return `<div class="acct"><button type="button" class="acct-knop${actief ? " on" : ""}" data-act="acct" aria-haspopup="menu" aria-expanded="${S.acctOpen ? "true" : "false"}" aria-label="Account: ${esc(S.me.name || "")} — team, instellingen, wachtwoord, uitloggen" title="Account, team en instellingen">${avatar(S.me.id)}<span class="acct-naam">${esc(S.me.name || "")}</span><span class="acct-pijl" aria-hidden="true">▾</span></button>${menu}</div>`;
 }
 function acctSluit() { if (!S.acctOpen) return; S.acctOpen = false; const m = document.querySelector(".acct-menu"); if (m) m.remove(); const k = document.querySelector(".acct-knop"); if (k) k.setAttribute("aria-expanded", "false"); }

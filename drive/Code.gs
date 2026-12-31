@@ -359,7 +359,18 @@ function caller(token, beheerOnly) {
   const prof = pbReq("/rest/v1/profiles?id=eq." + u.id + "&select=role,name,active", "get", null, token);
   const role = prof && prof[0] && prof[0].active !== false ? prof[0].role : "";
   if (beheerOnly ? role !== "beheer" : (role !== "beheer" && role !== "medewerker")) throw new Error(beheerOnly ? "Alleen beheerders kunnen portaaltoegang geven." : "Geen toegang.");
+  if (mfaVerplichtGS() && tokenAal(token) !== "aal2") throw new Error("Tweestapsverificatie vereist — log opnieuw in op het Planbord en geef je code in.");   // 2.2 (script 090)
   return { id: u.id, name: prof[0].name, role: role };
+}
+/* 2.2 (script 090): tweestapsverificatie. Het token is hierboven al door Supabase gecontroleerd (/auth/v1/user); hier enkel de claim aal lezen. */
+function tokenAal(token) {
+  try { let d = String(token || "").split(".")[1] || ""; d = d.replace(/-/g, "+").replace(/_/g, "/"); while (d.length % 4) d += "=";
+    return JSON.parse(Utilities.newBlob(Utilities.base64Decode(d)).getDataAsString()).aal || ""; } catch (e) { return ""; }
+}
+function mfaVerplichtGS() {
+  const c = CacheService.getScriptCache(); const k = c.get("mfa-verplicht"); if (k != null) return k === "1";
+  let aan = false; try { const r = pbAdmin("/rest/v1/instellingen?key=eq.mfa&select=value", "get") || []; aan = !!(r[0] && r[0].value && r[0].value.verplicht === true); } catch (e) { aan = false; }
+  c.put("mfa-verplicht", aan ? "1" : "0", 300); return aan;
 }
 /** Uitnodigings- of herstellink voor een portaallogin (klant of aannemer); koppelt de login aan het contact. */
 function portaalLink(email, naam, contactId, rol) {
@@ -2596,6 +2607,43 @@ const BACKUP_ORDE = { fasen: "nr", loten: "nr", tarieven: "user_id", instellinge
    Facturen opvolgen, de back-up- en bewakingsmails en de mails per gebeurtenis blijven zoals ze zijn.
    Voorbeeld zonder te versturen: dagmailProef() — alles naar YUKI.REPORT_TO.
    ===================================================================== */
+/* =====================================================================
+   2.2 — Inbraakalarm (script 090): elk uur beveiliging_signalen() lezen en één mail sturen bij iets nieuws:
+   een nieuw teamaccount, een gewijzigde rol of e-mail, tweestapsverificatie uit- of aangezet, iemand die meer dan 150
+   rijen verwijderde (ransomware of een gestolen login die alles wist), veel wachtwoordherstel-aanvragen, aanmelden van
+   3+ verschillende plaatsen in 2 uur, een verwijderde tweede stap of een account dat zichzelf aanmaakte.
+   Elke melding komt één keer (scripteigenschap BEV_GEMELD). Voorbeeld zonder mail: beveiligingAlarm(null, true).
+   ===================================================================== */
+function beveiligingAlarm(nu, proef) {
+  let r; try { r = pbAdmin("/rest/v1/rpc/beveiliging_signalen", "post", { p_uren: 2 }); } catch (e) { return { overgeslagen: "script 090 ontbreekt" }; }
+  if (!r || typeof r !== "object") return { overgeslagen: "geen antwoord" };
+  const reg = [];   // [sleutel, tekst]
+  (r.log || []).forEach(l => {
+    const d = l.detail || {}; const door = l.door ? " — door " + l.door : " — door het systeem of de beheerder in Supabase";
+    if (l.soort === "nieuw_teamaccount") reg.push(["log|" + l.ts + "|" + l.wat, "Nieuw teamaccount: " + l.wat + " (rol " + (d.rol || "?") + ")" + door]);
+    else if (l.soort === "profiel_gewijzigd") { const w = []; if (d.rol && d.rol[0] !== d.rol[1]) w.push("rol " + d.rol[0] + " → " + d.rol[1]); if (d.actief && d.actief[0] !== d.actief[1]) w.push(d.actief[1] ? "opnieuw actief" : "gedeactiveerd"); if (d.email && d.email[0] !== d.email[1]) w.push("e-mail " + d.email[0] + " → " + d.email[1]);
+      if (w.length) reg.push(["log|" + l.ts + "|" + l.wat, "Account " + l.wat + ": " + w.join(", ") + door]); }
+    else if (l.soort === "instelling" && l.wat === "mfa") reg.push(["log|" + l.ts + "|mfa", "Tweestapsverificatie voor het team " + (l.detail && l.detail.nieuw && l.detail.nieuw.verplicht ? "verplicht gemaakt" : "NIET MEER verplicht") + door]);
+    else if (l.soort === "instelling" && l.wat === "drive") reg.push(["log|" + l.ts + "|drive", "De Drive-koppeling (adres of secret) werd gewijzigd in de instellingen" + door]);
+  });
+  (r.massa_verwijderd || []).forEach(m => reg.push(["massa|" + m.door + "|" + String(r.sinds || "").slice(0, 13), "MASSAAL VERWIJDERD: " + m.aantal + " rijen in 2 uur door " + m.door + " (" + m.tabellen + "). Was dit bewust? Zo niet: zet die login meteen op inactief en zie backup/HERSTEL.md."]));
+  const a = r.auth || {};
+  (a.herstel || []).forEach(x => reg.push(["herstel|" + x.wie + "|" + String(r.sinds || "").slice(0, 13), x.aantal + " keer 'wachtwoord vergeten' voor " + x.wie + " in 2 uur."]));
+  (a.ip || []).forEach(x => reg.push(["ip|" + x.wie + "|" + String(r.sinds || "").slice(0, 13), x.wie + " meldde zich aan vanaf " + x.ips + " verschillende plaatsen (IP-adressen) in 2 uur."]));
+  (a.mfa_weg || []).forEach(x => reg.push(["mfaweg|" + x.wie + "|" + x.ts, "Tweede stap (authenticator) verwijderd voor " + x.wie + "."]));
+  (a.aanmelden_zelf || []).forEach(x => reg.push(["zelf|" + x.wie + "|" + x.ts, "Een account maakte zichzelf aan: " + x.wie + ". Dat hoort niet (enkel uitnodigingen) — zet 'Allow new users to sign up' uit in Supabase › Authentication."]));
+  const props = PropertiesService.getScriptProperties(); let gemeld = {}; try { gemeld = JSON.parse(props.getProperty("BEV_GEMELD") || "{}") || {}; } catch (e) { gemeld = {}; }
+  const nieuw = reg.filter(x => !gemeld[x[0]]);
+  const res = { signalen: reg.length, nieuw: nieuw.map(x => x[1]) };
+  if (!nieuw.length || proef) return res;
+  const txt = "Planbord — beveiligingsmelding\n\nHet Planbord zag de voorbije 2 uur:\n\n" + nieuw.map(x => "- " + x[1]).join("\n")
+    + "\n\nWas jij (of een collega) dit? Dan hoef je niets te doen. Zo niet:\n1. Zet de betrokken login op inactief (Planbord › Team, of Supabase › Authentication).\n2. Wijzig het wachtwoord en zet tweestapsverificatie aan.\n3. Bekijk Instellingen › Beveiliging in het Planbord en backup/HERSTEL.md.\n\nElke melding komt één keer.";
+  GmailApp.sendEmail(YUKI.REPORT_TO, "Planbord: beveiligingsmelding (" + nieuw.length + ")", txt);
+  const nuMs = Date.now(); nieuw.forEach(x => { gemeld[x[0]] = nuMs; });
+  Object.keys(gemeld).forEach(k => { if (nuMs - gemeld[k] > 3 * 86400000) delete gemeld[k]; });
+  props.setProperty("BEV_GEMELD", JSON.stringify(gemeld).slice(0, 8000));
+  return res;
+}
 const DAGMAIL = { UUR: 7 };
 function dagmailProef() { return dagmailTeam(new Date(), true, true); }
 function dagmailTeam(nu, forceer, proef) {
@@ -2662,6 +2710,7 @@ function onderhoud(volledig) {
   try { uitvoeringenAgendaUur(); } catch (e) { Logger.log("Agenda uitvoeringen: " + e); }   // 1.95 (script 083): taken van de arbeiders → agenda "BROS - uitvoeringen"
   try { werkdagHerinneringen(); } catch (e) { Logger.log("Werkdag herinneringen: " + e); }   // 1.95 (script 083): 20 u — dag nog niet afgesloten
   try { dagmailTeam(); } catch (e) { Logger.log("Dagmail team: " + e); }   // 2.0: elke werkdag rond 7 u één mail per teamlid
+  try { beveiligingAlarm(); } catch (e) { Logger.log("Beveiligingsalarm: " + e); }   // 2.2 (script 090): inbraakalarm
   const props = PropertiesService.getScriptProperties(); const nu = Date.now(), WEEK = 7 * 86400000;
   if (nu - Number(props.getProperty("BACKUP_LAATST") || 0) > WEEK) {
     try { const f = backup(); props.setProperty("BACKUP_LAATST", String(nu)); props.setProperty("BACKUP_GEMELD", ""); props.setProperty("BACKUP_FOUTEN", Object.keys(f).length ? JSON.stringify(f).slice(0, 800) : ""); return; }   // bewaking in een volgende run (elk een eigen 6-minutenvenster)

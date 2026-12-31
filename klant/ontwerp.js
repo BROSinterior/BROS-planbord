@@ -162,7 +162,7 @@ function koLaad() {
   if (!koObs && "IntersectionObserver" in window) koObs = new IntersectionObserver((es) => es.forEach(e => { if (e.isIntersecting) { koObs.unobserve(e.target); koLaadPg(e.target); } }), { rootMargin: "400px" });
   els.forEach(el => { el.setAttribute("data-geladen", "1"); if (koObs) koObs.observe(el); else koLaadPg(el); });
 }
-const koPdfJs = () => laadScript("https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js", "pdfjsLib").then(x => { x.GlobalWorkerOptions.workerSrc = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js"; return x; });
+const koPdfJs = () => laadScript("../vendor/pdfjs-3.11.174.min.js", "pdfjsLib").then(x => { x.GlobalWorkerOptions.workerSrc = "../vendor/pdfjs-3.11.174.worker.min.js"; return x; });
 async function koLaadPg(el) {
   const d = (D().ontwerpDocs || []).find(x => x.id === el.dataset.koPg); if (!d) return;
   try {

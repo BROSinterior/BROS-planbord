@@ -107,7 +107,7 @@ async function verklein(file, max = 1600, q = 0.82) {
   return new Promise(r => c.toBlob(b => r({ blob: b, w: c.width, h: c.height, url: URL.createObjectURL(b) }), "image/jpeg", q));
 }
 async function upload(pid, vid, f) {
-  const path = `${pid}/${vid}/aannemer-${Date.now()}-${Math.random().toString(36).slice(2, 7)}.jpg`;
+  const path = `${pid}/${vid}/aannemer-${Date.now()}-${typeof rndId === "function" ? rndId() : Date.now().toString(36) + Math.random().toString(36).slice(2, 10)}.jpg`;
   const { error } = await sb.storage.from("werf").upload(path, f.blob, { contentType: "image/jpeg" });
   if (error) throw error;
   return { path, url: sb.storage.from("werf").getPublicUrl(path).data.publicUrl, w: f.w, h: f.h, op: new Date().toISOString(), door: "aannemer" };
@@ -128,7 +128,7 @@ function renderCommissie() {
 function render() {
   if (!S.session) return renderLogin();
   if (S.setPassword) return renderSetPassword();
-  if (!S.ready) { $("#app").innerHTML = S.loadError ? `<div class="login"><div class="card"><h1>Even geen verbinding</h1><p>${esc(S.loadError)}</p><button class="btn primary" onclick="location.reload()">Opnieuw proberen</button></div></div>` : `<div class="loading">Je portaal wordt geladen…</div>`; return; }
+  if (!S.ready) { $("#app").innerHTML = S.loadError ? `<div class="login"><div class="card"><h1>Even geen verbinding</h1><p>${esc(S.loadError)}</p><button class="btn primary" data-herlaad="1">Opnieuw proberen</button></div></div>` : `<div class="loading">Je portaal wordt geladen…</div>`; return; }
   if (S.voorbeeldFout) { $("#app").innerHTML = VB.foutHtml("Aannemersportaal"); return; }
   if (S.me && S.me.role !== "aannemer") { $("#app").innerHTML = `<div class="login"><div class="card"><div class="brand" style="margin-bottom:14px"><span class="mark">BROS</span><span class="name">Aannemersportaal</span></div><h1>Dit is het aannemersportaal</h1><p>Je bent ingelogd als ${S.me.role === "klant" ? "klant" : "teamlid"} (${esc(S.me.email || "")}).</p><p><a class="btn primary" href="${S.me.role === "klant" ? "../klant/" : "../"}">${S.me.role === "klant" ? "Naar het klantenportaal" : "Naar het Planbord"}</a> <button class="btn ghost" data-act="logout">Uitloggen</button></p></div></div>`; return; }
   if (typeof CMP === "object" && (D().commissies || []).length && (S.cmPagina || !D().projecten.length)) return renderCommissie();   // 1.91: aanbrenger
@@ -342,7 +342,7 @@ function vMeetstaat(p) {
 }
 async function loadJsPdf() {
   if (window.jspdf && window.jspdf.jsPDF) return window.jspdf.jsPDF;
-  await new Promise((res, rej) => { const el = document.createElement("script"); el.src = "https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"; el.onload = res; el.onerror = () => rej(new Error("De pdf-module kon niet geladen worden.")); document.head.appendChild(el); });
+  await new Promise((res, rej) => { const el = document.createElement("script"); el.src = "../vendor/jspdf-2.5.1.umd.min.js"; el.onload = res; el.onerror = () => rej(new Error("De pdf-module kon niet geladen worden.")); document.head.appendChild(el); });
   return window.jspdf.jsPDF;
 }
 async function logoPng() {

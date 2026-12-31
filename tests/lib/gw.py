@@ -3,8 +3,12 @@ import http.server, socketserver, json, time, threading, urllib.request, urllib.
 WORK = os.environ.get("PB_WORK", "/tmp/pbtest")
 SECRET = "testgeheim-testgeheim-testgeheim-1234"; DSN = "host=/tmp port=5444 dbname=bros user=postgres"
 APP = WORK + "/app"; DRIVE_LOG = []; AGENDA = []; PDF = open(WORK + "/factuur.pdf", "rb").read() if os.path.exists(WORK + "/factuur.pdf") else b""
-def tok(uid, email, role="authenticated"):
-    return jwt.encode({"sub": uid, "email": email, "role": role, "aud": "authenticated", "exp": int(time.time()) + 3600 * 8, "iat": int(time.time())}, SECRET, algorithm="HS256")
+def tok(uid, email, role="authenticated", aal="aal1"):
+    return jwt.encode({"sub": uid, "email": email, "role": role, "aud": "authenticated", "aal": aal, "amr": [{"method": "totp" if aal == "aal2" else "password", "timestamp": int(time.time())}], "exp": int(time.time()) + 3600 * 8, "iat": int(time.time())}, SECRET, algorithm="HS256")
+# 2.2: tweestapsverificatie zoals Supabase (TOTP) — code 123456 is altijd juist in de tests
+FACTOREN = {}   # uid → [{id, factor_type, status, friendly_name, ...}]
+def gebruiker(uid, email): return {"id": uid, "email": email, "aud": "authenticated", "role": "authenticated", "app_metadata": {}, "user_metadata": {}, "created_at": "2026-01-01T00:00:00Z", "factors": FACTOREN.get(uid, [])}
+def sessie(uid, email, aal="aal1"): return {"access_token": tok(uid, email, aal=aal), "token_type": "bearer", "expires_in": 28800, "expires_at": int(time.time()) + 28800, "refresh_token": uid + "|" + email + "|" + aal, "user": gebruiker(uid, email)}
 ANON = jwt.encode({"role": "anon", "exp": int(time.time()) + 3600 * 24 * 30}, SECRET, algorithm="HS256")
 class H(http.server.BaseHTTPRequestHandler):
     def log_message(self, *a): pass
@@ -29,16 +33,33 @@ class H(http.server.BaseHTTPRequestHandler):
         p = self.path
         if p.startswith("/auth/v1/token"):
             b = json.loads(self._body() or b"{}")
-            if "refresh_token" in b: uid, email = b["refresh_token"].split("|", 1)
+            aal = "aal1"
+            if "refresh_token" in b: uid, email, *rest = b["refresh_token"].split("|"); aal = rest[0] if rest else "aal1"
             else:
                 if b.get("password") != "test": return self._json(400, {"error": "invalid_grant", "error_description": "Invalid login credentials"})
                 with psycopg.connect(DSN) as c: r = c.execute("select id::text, email from auth.users where lower(email)=lower(%s)", (b.get("email"),)).fetchone()
                 if not r: return self._json(400, {"error": "invalid_grant", "error_description": "Invalid login credentials"})
                 uid, email = r
-            return self._json(200, {"access_token": tok(uid, email), "token_type": "bearer", "expires_in": 28800, "expires_at": int(time.time()) + 28800, "refresh_token": uid + "|" + email,
-                                     "user": {"id": uid, "email": email, "aud": "authenticated", "role": "authenticated", "app_metadata": {}, "user_metadata": {}, "created_at": "2026-01-01T00:00:00Z"}})
+            return self._json(200, sessie(uid, email, aal))
+        if p.startswith("/auth/v1/factors"):   # 2.2: MFA (enroll, challenge, verify, unenroll)
+            u = self._user()
+            if not u: return self._json(401, {"msg": "geen login"})
+            uid = u["sub"]; deel = p.split("?")[0].split("/")[4:]; b = json.loads(self._body() or b"{}") if m in ("POST", "PUT") else {}
+            if m == "POST" and not deel:
+                f = {"id": str(uuid.uuid4()), "factor_type": "totp", "status": "unverified", "friendly_name": b.get("friendly_name", ""), "created_at": "2026-12-31T00:00:00Z", "updated_at": "2026-12-31T00:00:00Z"}
+                FACTOREN.setdefault(uid, []).append(f)
+                return self._json(200, {"id": f["id"], "type": "totp", "friendly_name": f["friendly_name"], "totp": {"qr_code": "data:image/svg+xml;utf-8,<svg xmlns='http://www.w3.org/2000/svg' width='10' height='10'></svg>", "secret": "TESTGEHEIM234567", "uri": "otpauth://totp/BROS:test?secret=TESTGEHEIM234567"}})
+            f = next((x for x in FACTOREN.get(uid, []) if deel and x["id"] == deel[0]), None)
+            if not f: return self._json(404, {"msg": "factor niet gevonden"})
+            if m == "DELETE":
+                FACTOREN[uid] = [x for x in FACTOREN[uid] if x["id"] != f["id"]]; return self._json(200, {"id": f["id"]})
+            if len(deel) > 1 and deel[1] == "challenge": return self._json(200, {"id": str(uuid.uuid4()), "type": "totp", "expires_at": int(time.time()) + 300})
+            if len(deel) > 1 and deel[1] == "verify":
+                if str(b.get("code")) != "123456": return self._json(422, {"code": "mfa_verification_failed", "msg": "Invalid TOTP code entered", "error_code": "mfa_verification_failed"})
+                f["status"] = "verified"; return self._json(200, sessie(uid, u.get("email", ""), "aal2"))
+            return self._json(400, {"msg": "onbekend"})
         if p.startswith("/auth/v1/user"):
-            u = self._user(); return self._json(200 if u else 401, {"id": u["sub"], "email": u["email"], "aud": "authenticated", "role": "authenticated", "app_metadata": {}, "user_metadata": {}} if u else {"msg": "no"})
+            u = self._user(); return self._json(200 if u else 401, gebruiker(u["sub"], u.get("email", "")) if u else {"msg": "geen login"})
         if p.startswith("/auth/v1/logout"): self.send_response(204); self._cors(); self.end_headers(); return
         if p.startswith("/auth/v1/"): return self._json(200, {})
         if p.startswith("/rest/v1/"):

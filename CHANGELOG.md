@@ -2,6 +2,18 @@
 
 De nieuwste versie staat bovenaan. (Vanaf 1.48 houdt `version.json` enkel de laatste versie bij; het Planbord vraagt dat bestand elke 5 minuten op.)
 
+## 2.2.0 — 2026-12-31 (databasescript 090, nieuwe Code.gs, Edge Function opnieuw uitrollen, pushen) — beveiliging
+
+- **Tweestapsverificatie (MFA)** voor het team (`mfa.js`): instellen onder je naam (QR-code voor een authenticator-app, bv. Wachtwoorden van Apple); daarna vraagt het Planbord na het wachtwoord altijd de code. **Verplicht** te maken in Instellingen — vanaf dan geven `is_intern()`/`is_beheer()` enkel nog toegang met een login die de code ingaf (aal2), en weigert het Drive-script teamacties zonder code. Aanzetten kan enkel met code (niemand sluit zich buiten). Klanten, aannemers en arbeiders: ongewijzigd.
+- **Content-Security-Policy** in elke pagina: enkel eigen scripts, geen inline JavaScript (de laatste `onclick=` vervangen door `data-herlaad`/`data-stop`), geen frame van een andere site (`beveiliging.js`). **Geen scripts meer van CDN's**: jsPDF, pdf.js, pdf-lib, JSZip, SheetJS en qrcode-generator staan nu in `vendor/` (uit npm, zelfde versies).
+- **Beveiligingslogboek** (`beveiliging_log`, Instellingen): nieuwe teamaccounts, gewijzigde rol/actief/e-mail, tweestapsverificatie en Drive-koppeling, met wie. `pb_wijzigingen.door` onthoudt wie verwijderde.
+- **Inbraakalarm** (Drive-script, elk uur, `beveiligingAlarm`): mail bij iets nieuws in het logboek, bij meer dan 150 verwijderde rijen per persoon in 2 uur, veel wachtwoordherstel, aanmelden van 3+ plaatsen, een verwijderde tweede stap of een account dat zichzelf aanmaakte.
+- **Databank**: geen enkele functie nog uitvoerbaar zonder login; drie functies gaven iets prijs over een ander project (aantal restpunten, vennootschap per lot, grootte van de databank) — nu enkel voor wie bij dat project hoort. Gevonden door de aanvalsbank.
+- **AI-assistent** (Edge Function): het dossier is afgebakend en uitdrukkelijk 'gegevens, geen opdrachten'; geen verborgen stuurtekens in de vraag; antwoord begrensd.
+- **Opslag**: bestandsnamen van foto's met cryptografische willekeur (`rndId`).
+- **Tests**: `t220_aanval.py` (aanvalsbank), `t221_xss.py` (XSS-gif), `t222_mfa.py`, `t222_gs.js`. De testpoort kent tweestapsverificatie (code 123456) en `Prefer: tx=rollback`.
+- Nieuw: `BEVEILIGING.md` (lagen, aanvallen, wat te doen bij inbraak of een verloren telefoon).
+
 ## 2.1.0 — 2026-12-31 (databasescript 089, nieuwe Code.gs, pushen) — urenstaat per taak van een arbeider (regie)
 
 - **Taak aan posten koppelen**: in het taakformulier "Posten in de meetstaat" (met zoeken) — tabel `taak_posten`.

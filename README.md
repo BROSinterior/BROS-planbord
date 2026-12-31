@@ -16,6 +16,8 @@ Statische webapp (geen build-stap) op een Supabase-database.
 | `productie.js` | 1.84: productietekeningen ter goedkeuring aan de klant (Ontwerp › Productie, script 073) |
 | `modules.js` | laadt de tekenmodule (+ Plan2CAD), Renders en de Excel-modules pas wanneer je ze opent (1.72) |
 | `navigatie.js` | gsm-balk, projectgroepen, inklapbare uitleg (1.71); het menu Meer is sinds 2.0 vervangen door hubs.js |
+| `beveiliging.js` | eerst geladen in elke pagina: geen frame van een andere site, `rndId()`, `data-herlaad`/`data-stop` (geen inline JavaScript door de CSP) (2.2) |
+| `mfa.js` | tweestapsverificatie voor het team, beveiligingslogboek in Instellingen (2.2, script 090) |
 | `regie.js` | urenstaat per taak van een arbeider: posten koppelen, uren × 70 € naast de meetstaat, vorderen als meerwerk in regie (2.1, script 089) |
 | `hubs.js` | vijf vaste plekken (Vandaag, Projecten, Planning, Financieel, Mensen), projectcockpit Stand van zaken, wie is aan zet, gebruiksmeting, functiekaart, dagmail aan/uit (2.0, script 088) |
 | `mijnwerk.js` | hoofdtabblad Mijn werk (1.73) |
@@ -234,6 +236,14 @@ Activeren: Supabase → SQL Editor → `sql/052_marges_raming.sql` → Run (na 0
 - **Kastickets**: tabel `kastickets` met de foto in de privé opslag `kastickets/<arbeider>/…jpg`. Na goedkeuring (`kasticket_beoordeel`, enkel beheer) mailt het Drive-script de foto naar `YUKI_INBOX` (standaard bros@yukiworks.be). Dat gebeurt meteen (actie `kasticketmail`) en elk uur als vangnet. Privé betaalde tickets vink je af met `kasticket_terugbetaald`.
 - **Tabblad Info** (Planbord, aannemersportaal via de view `aan_klantinfo`, werkportaal): werfadres met Google Maps en route, bellen (`tel:`) en mailen (`mailto:`).
 - Activeren: `sql/071` uitvoeren (controle `3|8|1|71`), het nieuwe `drive/Code.gs` online zetten (nieuwe implementatie) en pushen. Voeg in Supabase → Authentication → URL Configuration → Redirect URLs ook `https://brosinterior.github.io/BROS-planbord/arbeider/` toe.
+
+## Beveiliging (script 090 + mfa.js + beveiliging.js + drive/Code.gs, v2.2) — zie ook BEVEILIGING.md
+
+- Tweestapsverificatie: `mfaPoort()` in `start()` vóór het laden (code vragen of, als `mfa_verplicht()`, laten instellen); `mfaAccount()` onder je naam; `vMfaPaneel()` en `vBeveiligingPaneel()` in Instellingen. Databank: `mfa_aal()`, `mfa_verplicht()`, `mfa_ok()`, `mfa_overzicht()`; `is_intern()`/`is_beheer()` vragen aal2 als het verplicht is; trigger `mfa_instelling_guard` (aanzetten enkel met aal2). Drive-script: `caller()` → `tokenAal()` en `mfaVerplichtGS()`.
+- CSP-meta in elke HTML; `beveiliging.js` eerst geladen (frame-buster, `rndId()`, `data-herlaad`, `data-stop`, `window.__csp`). Nooit meer `onclick=`/inline `<script>` of scripts van een CDN — nieuwe bibliotheken in `vendor/`.
+- `beveiliging_log` + triggers op `profiles` en `instellingen`; `beveiliging_signalen(uren)` (enkel service-sleutel) voor `beveiligingAlarm()` in het Drive-script.
+- Testen: `tests/t220_aanval.py`, `tests/t221_xss.py`, `tests/t222_mfa.py`, `tests/t222_gs.js` (gedeelde opbouw: `tests/lib/slachtoffer.py`).
+- Activeren: `sql/090` uitvoeren (controle `0|f|1|90`), het nieuwe `drive/Code.gs` online zetten, de Edge Function `assistent` opnieuw uitrollen, pushen. Daarna: tweestapsverificatie zelf instellen, opnieuw inloggen met code, verplicht zetten.
 
 ## Urenstaat per taak van een arbeider — regie (script 089 + regie.js, v2.1)
 

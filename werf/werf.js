@@ -6,7 +6,7 @@
 if (window.top !== window.self) { try { window.top.location.replace(window.location.href); } catch (e) { document.documentElement.innerHTML = ""; } }   // niet in een vreemd frame (clickjacking)
 const WERF_VERSION = "1.57.1";
 const cfg = window.PLANBORD_CONFIG || {};
-if (!window.supabase) { document.getElementById("app").innerHTML = '<main><div class="empty"><b>De werfmodus is nog niet volledig geladen.</b><br>Open ze één keer met bereik; daarna werkt ze ook offline.<br><br><button class="btn" onclick="location.reload()">Opnieuw proberen</button></div></main>'; throw new Error("supabase-js niet geladen"); }
+if (!window.supabase) { document.getElementById("app").innerHTML = '<main><div class="empty"><b>De werfmodus is nog niet volledig geladen.</b><br>Open ze één keer met bereik; daarna werkt ze ook offline.<br><br><button class="btn" data-herlaad="1">Opnieuw proberen</button></div></main>'; throw new Error("supabase-js niet geladen"); }
 const sb = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseAnonKey);
 const $ = (s, r = document) => r.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -87,7 +87,7 @@ async function verklein(file, max = 1600, q = 0.82) {
   return new Promise(r => c.toBlob(b => r({ blob: b, w: c.width, h: c.height }), "image/jpeg", q));
 }
 async function upload(pid, vid, f) {
-  const path = `${pid}/${vid}/${Date.now()}-${Math.random().toString(36).slice(2, 7)}.jpg`;
+  const path = `${pid}/${vid}/${Date.now()}-${typeof rndId === "function" ? rndId() : Date.now().toString(36) + Math.random().toString(36).slice(2, 10)}.jpg`;
   const { error } = await sb.storage.from("werf").upload(path, f.blob, { contentType: "image/jpeg" });
   if (error) throw error;
   return { path, url: sb.storage.from("werf").getPublicUrl(path).data.publicUrl, w: f.w, h: f.h, op: new Date().toISOString() };
@@ -199,7 +199,7 @@ async function syncIn() {
           const { error } = await sb.from("werf_fotos").upsert({ ...q.row, path: d0.path, url: d0.url, w: d0.w, h: d0.h }, { onConflict: "id" }); if (error) throw error;
         }
         else if (q.kind === "aan-new") {   // aannemer (script 043): nieuw punt, eerst voorgelegd aan BROS
-          while (q.fotos.length) { const f = q.fotos[0]; const path = `${q.row.project_id}/aannemer/${q.row.id}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}.jpg`;
+          while (q.fotos.length) { const f = q.fotos[0]; const path = `${q.row.project_id}/aannemer/${q.row.id}-${Date.now()}-${typeof rndId === "function" ? rndId() : Date.now().toString(36) + Math.random().toString(36).slice(2, 10)}.jpg`;
             const { error } = await sb.storage.from("werf").upload(path, f.blob, { contentType: "image/jpeg" }); if (error) throw error;
             q.done = [...(q.done || []), { path, url: sb.storage.from("werf").getPublicUrl(path).data.publicUrl, w: f.w, h: f.h, op: new Date().toISOString() }]; q.fotos.shift(); await idb.put(q); }
           const r = q.row; const { error } = await sb.rpc("aannemer_werfpunt_melden", { p_id: r.id, p_project: r.project_id, p_titel: r.titel, p_omschrijving: r.omschrijving || "", p_ruimte: r.ruimte || "", p_plan_id: r.plan_id || null, p_plan_x: r.plan_x ?? null, p_plan_y: r.plan_y ?? null, p_fotos: q.done || [] });

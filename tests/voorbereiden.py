@@ -16,7 +16,7 @@ if not os.path.exists(WORK + "/postgrest"):
     else:
         url = "https://github.com/PostgREST/postgrest/releases/download/v12.2.3/postgrest-v12.2.3-linux-static-x64.tar.xz"
         sh(f"cd {WORK} && curl -fsSL {url} | tar xJ && chmod +x postgrest", check=True)
-open(WORK + "/pgrst.conf", "w").write('db-uri = "postgres://authenticator:x@localhost:5444/bros"\ndb-schemas = "public"\ndb-anon-role = "anon"\njwt-secret = "%s"\nserver-port = 3333\ndb-pool = 5\n' % gw.SECRET)
+open(WORK + "/pgrst.conf", "w").write('db-uri = "postgres://authenticator:x@localhost:5444/bros"\ndb-schemas = "public"\ndb-anon-role = "anon"\njwt-secret = "%s"\nserver-port = 3333\ndb-pool = 5\ndb-tx-end = "commit-allow-override"\n' % gw.SECRET)
 # 3. bibliotheken van het klantenportaal (zelfde versies als de cdn-links)
 for pak, ver in [("jspdf", "2.5.1"), ("pdf-lib", "1.17.1"), ("xlsx", "0.18.5"), ("qrcode-generator", "1.4.4")]:
     doel = f"{WORK}/vend/x_{pak}-{ver}"

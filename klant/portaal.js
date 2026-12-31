@@ -140,7 +140,7 @@ function render(houdScroll) { renderNl(houdScroll); if (TAAL === "en") { vertaal
 function renderNl(houdScroll) {
   if (!S.session) return renderLogin();
   if (S.setPassword) return renderSetPassword();
-  if (!S.ready) { $("#app").innerHTML = S.loadError ? `<div class="login"><div class="card"><h1>Even geen verbinding</h1><p>${esc(S.loadError)}</p><button class="btn primary" onclick="location.reload()">Opnieuw proberen</button></div></div>` : `<div class="loading">Je portaal wordt geladen…</div>`; return; }
+  if (!S.ready) { $("#app").innerHTML = S.loadError ? `<div class="login"><div class="card"><h1>Even geen verbinding</h1><p>${esc(S.loadError)}</p><button class="btn primary" data-herlaad="1">Opnieuw proberen</button></div></div>` : `<div class="loading">Je portaal wordt geladen…</div>`; return; }
   if (S.voorbeeldFout) { $("#app").innerHTML = VB.foutHtml("Klantenportaal"); return; }
   if (S.me && S.me.role !== "klant") { $("#app").innerHTML = `<div class="login"><div class="card"><div class="brand" style="margin-bottom:14px"><span class="mark">BROS</span><span class="name">Klantenportaal</span></div><h1>Dit is het klantenportaal</h1><p>Je bent ingelogd als ${S.me.role === "aannemer" ? "aannemer" : "teamlid"} (${esc(S.me.email || "")}).</p><p><a class="btn primary" href="${S.me.role === "aannemer" ? "../aannemer/" : "../"}">${S.me.role === "aannemer" ? "Naar het aannemersportaal" : "Naar het Planbord"}</a> <button class="btn ghost" data-act="logout">Uitloggen</button></p></div></div>`; return; }
   if (typeof CMP === "object" && (D().commissies || []).length && (S.cmPagina || !D().projecten.length)) return renderCommissie();   // 1.91: aanbrenger
@@ -417,7 +417,7 @@ function epcPayload(v, bedrag) {
     v.mededeling || "", v.mededeling ? "" : ("Factuur " + (v.factuurnummer || v.nr)).slice(0, 140)]
     .join("\n").replace(/\n+$/, "");   // niets na het laatste ingevulde veld (EPC069-12)
 }
-const laadQr = () => laadScript("https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js", "qrcode");
+const laadQr = () => laadScript("../vendor/qrcode-generator-1.4.4.js", "qrcode");
 async function tekenQr(id) {
   const box = document.getElementById("qr_" + id); const v = D().vorderingen.find(x => x.id === id); if (!box || !v || !kanQr(v)) return;
   const bedrag = vordOpen(v); if (!(bedrag > 0)) { box.innerHTML = ""; return; }   // 1.86: enkel wat nog openstaat
@@ -540,8 +540,8 @@ function laadScript(src, glob) {
   if (window[glob]) return Promise.resolve(window[glob]);
   return new Promise((res, rej) => { const el = document.createElement("script"); el.src = src; el.onload = () => res(window[glob]); el.onerror = () => rej(new Error("De pdf-module kon niet geladen worden. Probeer opnieuw.")); document.head.appendChild(el); });
 }
-const laadJsPdf = () => laadScript("https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js", "jspdf").then(x => x.jsPDF);
-const laadPdfLib = () => laadScript("https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js", "PDFLib");
+const laadJsPdf = () => laadScript("../vendor/jspdf-2.5.1.umd.min.js", "jspdf").then(x => x.jsPDF);
+const laadPdfLib = () => laadScript("../vendor/pdf-lib-1.17.1.min.js", "PDFLib");
 async function logoPng() {
   try { const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = "../logo-mark.svg"; }); const c = document.createElement("canvas"); c.width = 600; c.height = 181; c.getContext("2d").drawImage(img, 0, 0, 600, 181); return c.toDataURL("image/png"); } catch (e) { return null; }
 }
@@ -848,7 +848,7 @@ function bankDossierPdf(p, knop) {
   const stukken = [bankOverzichtPdf(p, B)]; B.vs.forEach(v => { stukken.push(vorderingsstaatPdf(p, v, B)); stukken.push({ factuur: v }); });
   return bankSamenstellen(stukken, `Bankdossier ${projTitel(p)} ${todayLocal()}.pdf`, knop);
 }
-const laadXlsx = () => laadScript("https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js", "XLSX");
+const laadXlsx = () => laadScript("../vendor/xlsx-0.18.5.full.min.js", "XLSX");
 async function bankExcel(p, knop) {
   const oud = knop ? knop.textContent : ""; if (knop) { knop.disabled = true; knop.textContent = "Excel maken…"; }
   try {
@@ -1150,7 +1150,7 @@ async function klantFoto(pid, file) {
   if (!img) img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error("Deze foto kan niet gelezen worden.")); i.src = URL.createObjectURL(file); });
   const s = Math.min(1, 1600 / Math.max(img.width, img.height)); const c = document.createElement("canvas"); c.width = Math.max(1, Math.round(img.width * s)); c.height = Math.max(1, Math.round(img.height * s));
   c.getContext("2d").drawImage(img, 0, 0, c.width, c.height); const blob = await new Promise(r => c.toBlob(r, "image/jpeg", 0.82));
-  const path = `${pid}/klant/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.jpg`;
+  const path = `${pid}/klant/${Date.now()}-${typeof rndId === "function" ? rndId() : Date.now().toString(36) + Math.random().toString(36).slice(2, 10)}.jpg`;
   const { error } = await sb.storage.from("werf").upload(path, blob, { contentType: "image/jpeg", upsert: false });
   if (error) throw new Error("Foto uploaden mislukte: " + error.message);
   return { path, url: sb.storage.from("werf").getPublicUrl(path).data.publicUrl, w: c.width, h: c.height };

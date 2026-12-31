@@ -3,7 +3,7 @@
    Statische webapp op Supabase (login, live-synchronisatie, rechten)
    ===================================================================== */
 if (window.top !== window.self) { try { window.top.location.replace(window.location.href); } catch (e) { document.documentElement.innerHTML = ""; } }   // niet in een vreemd frame (clickjacking)
-const APP_VERSION = "2.1.0";
+const APP_VERSION = "2.2.0";
 const PROJ_STATUS = { offerte: "In offerte", lopend: "Lopend", on_hold: "On hold", voorlopig: "Voorlopig opgeleverd", afgerond: "Opgeleverd", verloren: "Verloren" };   // 1.87 (script 076): voorlopig opgeleverd; 'afgerond' = (definitief) opgeleverd
 /** 1.87: bij 'voorlopig' het label van het traject: restpunten of waarborgtermijn (tot wanneer) */
 const projTraject = (p) => { if (!p || p.status !== "voorlopig" || !p.voorlopig_opgeleverd_op) return ""; if (!p.restpunten_af_op) return "restpunten";
@@ -59,7 +59,7 @@ const URL_AUTH = (() => {
   return { type: p.get("type") || "", error: err };
 })();
 const configured = cfg.supabaseUrl && !cfg.supabaseUrl.includes("VUL-IN") && cfg.supabaseAnonKey && cfg.supabaseAnonKey !== "VUL-IN";
-if (configured && !window.supabase) { document.body.innerHTML = '<div style="font-family:system-ui;padding:40px;text-align:center"><h2>Het Planbord kon niet starten</h2><p>Een onderdeel (vendor/supabase-2.45.4.js) laadde niet. Controleer je verbinding en herlaad de pagina.</p><button onclick="location.reload()">Opnieuw laden</button></div>'; throw new Error("supabase-js niet geladen"); }   // 1.48
+if (configured && !window.supabase) { document.body.innerHTML = '<div style="font-family:system-ui;padding:40px;text-align:center"><h2>Het Planbord kon niet starten</h2><p>Een onderdeel (vendor/supabase-2.45.4.js) laadde niet. Controleer je verbinding en herlaad de pagina.</p><button data-herlaad="1">Opnieuw laden</button></div>'; throw new Error("supabase-js niet geladen"); }   // 1.48
 const sb = configured ? window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseAnonKey) : null;
 
 /* ---------- helpers ---------- */
@@ -1339,8 +1339,8 @@ function printKlantUren(p) {
   <tr class="tot"><td colspan="4">Totaal</td><td class="r">${nl(tot)} u</td></tr></tbody></table>
   <h2>Per taak</h2><table><tbody>${Object.entries(perTaak).map(([k, v]) => `<tr><td>${esc(k)}</td><td class="r">${nl(v)} u</td></tr>`).join("")}</tbody></table>
   <div class="foot">BROS · overzicht van gepresteerde uren, gegenereerd uit het BROS Planbord.</div>
-  <script>window.onload=()=>setTimeout(()=>window.print(),300)</script></body></html>`;
-  const w = window.open("", "_blank"); if (!w) return toast("Pop-up geblokkeerd — sta pop-ups toe voor het Planbord."); w.document.write(html); w.document.close();
+  </body></html>`;
+  const w = window.open("", "_blank"); if (!w) return toast("Pop-up geblokkeerd — sta pop-ups toe voor het Planbord."); w.document.write(html); w.document.close(); setTimeout(() => { try { w.focus(); w.print(); } catch (e) { } }, 400);   // 2.2: geen inline script (CSP)
 }
 
 /* ---------- Team ---------- */
@@ -1440,7 +1440,7 @@ function vInstellingen() {
   const f = S.fasen[S.selFase]; const ts = S.standaardtaken.filter(t => t.fase_nr === S.selFase);
   return `
   <div class="page-head"><div><div class="eyebrow">Beheer</div><h1>Instellingen</h1><div class="sub">Drive-koppeling, postenbibliotheek voor meetstaten, fasen en standaardtaken. Wijzigingen gelden voor wat je hierna aanmaakt; bestaande projecten houden hun taken en meetstaatregels.</div></div></div>
-  ${zonderMapPaneel()}${typeof vGebruikPaneel === "function" ? vGebruikPaneel() : ""}${typeof vDagmailPaneel === "function" ? vDagmailPaneel() : ""}
+  ${zonderMapPaneel()}${typeof vGebruikPaneel === "function" ? vGebruikPaneel() : ""}${typeof vDagmailPaneel === "function" ? vDagmailPaneel() : ""}${typeof vMfaPaneel === "function" ? vMfaPaneel() : ""}${typeof vBeveiligingPaneel === "function" ? vBeveiligingPaneel() : ""}
   <div class="panel" style="margin-bottom:16px"><div class="panel-head"><div><h3>Weergave</h3></div></div><div class="panel-body"><label class="sw-row"><input type="checkbox" class="sw" data-act-uitleg="1" ${(() => { try { return localStorage.getItem("bros.uitleg") === "1"; } catch (e) { return false; } })() ? "checked" : ""}><span><b>Uitleg in panelen altijd tonen</b><small class="muted" style="display:block">Anders staat lange uitleg achter een ⓘ naast de titel. Geldt voor deze browser.</small></span></label></div></div>
   <div class="panel" style="margin-bottom:16px"><div class="panel-head"><h3>Drive-koppeling</h3><span class="pill ${driveReady() ? "st-afgerond" : "st-offerte"}">${driveReady() ? "ingesteld" : "niet ingesteld"}</span></div>
     <div class="panel-body"><div class="form-grid">
@@ -2301,6 +2301,7 @@ document.addEventListener("click", (e) => {
   if (d.act === "zoek") { zkOpen(); return; }
   if (d.act === "fx-demo") { const r = el.getBoundingClientRect(); const f = $("#mform"); const g = f ? f.querySelector('[name="fx_geluid"]').checked : undefined; FX.burst(r.left + 24, r.top + r.height / 2, true, g); return; }
   if (d.act === "change-password") { S.setPassword = true; S.passwordForced = false; render(); return; }
+  if (d.act === "mfa-account" && typeof mfaAccount === "function") { S.acctOpen = false; render(); return mfaAccount(); }   // 2.2 (mfa.js)
   if (d.act === "reload") return hardReload();
   if (d.act === "update-later") { updateAvailable = false; $("#updateBar")?.classList.remove("show"); }
 });
@@ -2363,7 +2364,7 @@ document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !/^(SELE
 
 /* ---------- versiecontrole: melden als er een nieuwe versie online staat ---------- */
 let updateAvailable = false;
-const APP_FILES = ["index.html", "app.js", "config.js", "vendor/supabase-2.45.4.js", "postcodes.js", "meetstaat-export.js", "meetstaat-import.js", "tekenen.js", "symbolen.js", "vendor/dxf-parser.js", "version.json", "klant/index.html", "klant/portaal.js", "klant/i18n-en.js", "kp-beheer.js", "pv-beheer.js", "portaal-voorbeeld.js", "agenda.js", "afspraken.js", "logo-mark.svg", "werf/index.html", "werf/werf.js", "werf/sw.js", "aannemer/index.html", "aannemer/aannemer.js", "aannemer/handleiding.json", "af-beheer.js", "deb-beheer.js", "verantwoordelijken.js", "reserve.js", "commissie.js", "commissie-portaal.js", "wacht.js", "fin-planning.js", "vergaderingen.js", "plan2cad.js", "renders.js", "info-weergave.js", "arbeiders.js", "arbeider/index.html", "arbeider/arbeider.js", "uitvoering.js", "navigatie.js", "hubs.js", "regie.js"];
+const APP_FILES = ["index.html", "app.js", "config.js", "vendor/supabase-2.45.4.js", "postcodes.js", "meetstaat-export.js", "meetstaat-import.js", "tekenen.js", "symbolen.js", "vendor/dxf-parser.js", "version.json", "klant/index.html", "klant/portaal.js", "klant/i18n-en.js", "kp-beheer.js", "pv-beheer.js", "portaal-voorbeeld.js", "agenda.js", "afspraken.js", "logo-mark.svg", "werf/index.html", "werf/werf.js", "werf/sw.js", "aannemer/index.html", "aannemer/aannemer.js", "aannemer/handleiding.json", "af-beheer.js", "deb-beheer.js", "verantwoordelijken.js", "reserve.js", "commissie.js", "commissie-portaal.js", "wacht.js", "fin-planning.js", "vergaderingen.js", "plan2cad.js", "renders.js", "info-weergave.js", "arbeiders.js", "arbeider/index.html", "arbeider/arbeider.js", "uitvoering.js", "navigatie.js", "hubs.js", "regie.js", "mfa.js", "beveiliging.js"];
 /* de browser-cache omzeilen: alle bestanden van de app vers ophalen (cache: "reload" ververst de HTTP-cache) en dan herladen */
 async function hardReload() {
   try { sessionStorage.setItem("pb-state", JSON.stringify({ view: S.view, project: S.project, ptab: S.ptab })); } catch (e) { }
@@ -2403,6 +2404,7 @@ async function boot() {
   if (session && !S.setPassword) start();
 }
 async function start() {
+  if (typeof mfaPoort === "function" && !(await mfaPoort())) return;   // 2.2: tweestapsverificatie vóór het laden (mfa.js, script 090)
   loader.start("app.load", "Planbord laden…", 2500);
   try { await loadAll({ gefaseerd: true }); if (S.me && S.me.role === "klant") { location.replace("klant/"); return; } if (S.me && S.me.role === "aannemer") { location.replace("aannemer/"); return; } if (S.me && S.me.role === "arbeider") { location.replace("arbeider/"); return; } if (S.me && S.me.role === "verwerker") { loader.done("app.load"); $("#app").innerHTML = `<div class="login"><div class="card"><h1>Login van de verwerkingscomputer</h1><p>Deze login is enkel voor de verwerkingscomputer (Mac mini) en kan het Planbord niet gebruiken.</p><button class="btn" data-act="logout">Uitloggen</button></div></div>`; return; } S.ready = true; S.loadError = null; S.laadPoging = 0; render(); loader.done("app.load");
     if (!S.gestart) { S.gestart = true; subscribe(); if (typeof modulesVoorladen === "function") modulesVoorladen(); if (typeof ovAuto === "function") { setTimeout(ovAuto, 5000); setInterval(ovAuto, 120000); } if (typeof mwAuto === "function") { setTimeout(mwAuto, 8000); setInterval(mwAuto, 120000); } setInterval(checkVersion, 5 * 60 * 1000); setTimeout(checkVersion, 20000); setInterval(() => { if (document.visibilityState === "visible") refetch("instellingen"); }, 30 * 60000); } }   // 1.48.2: instellingen (o.a. de hartslag van het Drive-script) elk half uur vers   // 1.48: na opnieuw inloggen niet dubbel abonneren

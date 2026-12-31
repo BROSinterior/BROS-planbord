@@ -10,7 +10,7 @@
 const MODULES = {
   teken: ["vendor/dxf-parser.js", "symbolen.js", "tekenen.js", "plan2cad.js"],
   renders: ["renders.js"],
-  excel: ["https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js", "meetstaat-export.js", "meetstaat-import.js"],
+  excel: ["vendor/jszip-3.10.1.min.js", "meetstaat-export.js", "meetstaat-import.js"],
 };
 const MOD = { bezig: {}, klaar: {} };
 function laadScript(src) {

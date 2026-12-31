@@ -1355,7 +1355,7 @@ function tkBladWeg() { const b = tkBlad(); if (!b) return; if (!confirm(`Blad "$
 let tkPdfLibP = null;
 function tkLaadPdfLib() {
   if (window.PDFLib) return Promise.resolve(window.PDFLib);
-  return tkPdfLibP || (tkPdfLibP = new Promise((res, rej) => { const s = document.createElement("script"); s.src = "https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js"; s.onload = () => window.PDFLib ? res(window.PDFLib) : rej(new Error("pdf-lib niet geladen")); s.onerror = () => { tkPdfLibP = null; rej(new Error("pdf-lib kon niet geladen worden — controleer de internetverbinding")); }; document.head.appendChild(s); }));
+  return tkPdfLibP || (tkPdfLibP = new Promise((res, rej) => { const s = document.createElement("script"); s.src = "vendor/pdf-lib-1.17.1.min.js"; s.onload = () => window.PDFLib ? res(window.PDFLib) : rej(new Error("pdf-lib niet geladen")); s.onerror = () => { tkPdfLibP = null; rej(new Error("pdf-lib kon niet geladen worden — controleer de internetverbinding")); }; document.head.appendChild(s); }));
 }
 function tkPdfNaam(b) {
   const p = S.projecten[TK.pl.project_id] || {}; const d = new Date(); const dd = String(d.getDate()).padStart(2, "0") + String(d.getMonth() + 1).padStart(2, "0") + String(d.getFullYear()).slice(2);
