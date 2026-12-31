@@ -117,6 +117,7 @@ function wjFacturen() {
   if (nA) uit.push({ k: "fa", stempel: nA, ic: "€", toon: "accent", titel: nA === 1 ? "1 aannemersfactuur te behandelen" : nA + " aannemersfacturen te behandelen", sub: "Facturen › Aannemers — goedkeuren, vraag stellen of betaald zetten", nav: "aankoop", ft: "aannemers" });
   const nY = typeof yukiTeDoen === "function" ? yukiTeDoen() : 0;   // 1.67: Yuki-koppeling
   if (nY) uit.push({ k: "fy", stempel: nY, ic: "€", toon: "accent", titel: nY === 1 ? "1 factuur wacht op één klik" : nY + " facturen wachten op één klik", sub: "Facturen › Yuki-koppeling — koppelen of de pdf bij de klant zetten; alles staat klaar", nav: "aankoop", ft: "yuki" });
+  if (typeof rgTeBekijken === "function") rgTeBekijken().forEach(t => uit.push({ k: "rg:" + t.id, stempel: t.id, ic: "◷", toon: "accent", titel: "Urenstaat klaar: " + (t.titel || ""), sub: wjProj(t.project_id) + " — vorderen in regie of vergelijken met de meetstaat", pid: t.project_id, tab: "facturatie" }));   // 2.1 (regie.js)
   return uit;
 }
 

@@ -124,6 +124,7 @@ function cpOpen(p) {
   if (typeof opKlaar === "function" && opKlaar() && typeof opTeller === "function") { const n = opTeller(pid); if (n) r.bros.push({ txt: n === 1 ? "1 opleverpunt of PV open" : n + " opleverpunten open", tab: "oplevering" }); }
   if (typeof uvBevestiging === "function") tasksOf(pid).filter(t => t.status !== "done" && t.contact_id && !cpKlantContact(t.contact_id) && t.start && t.start >= todayIso && t.start <= addDays(todayIso, 21) && uvBevestiging(t) !== "ok")
     .forEach(t => (uvBevestiging(t) === "nee" ? r.bros : r.aannemer).push({ txt: (uvBevestiging(t) === "nee" ? "Aannemer kan niet: " : "Datum bevestigen: ") + t.titel, sub: cpContact(t.contact_id) + " · " + fmt(t.start), laat: uvBevestiging(t) === "nee", edit: t.id }));
+  if (isBeheer() && typeof rgTeBekijken === "function") rgTeBekijken(pid).forEach(t => r.bros.push({ txt: "Urenstaat klaar: " + t.titel, sub: "vorderen in regie of vergelijken", tab: "facturatie" }));   // 2.1 (regie.js)
   CP.cache[pid] = r; return r;
 }
 /** kolom "Aan zet" in de projectenlijst */
@@ -235,7 +236,7 @@ const FUNCTIEKAART = [
     { naam: "Project › Stand van zaken", sch: "p:cockpit", rol: "bm", wat: "Fase, volgende stap, wat openstaat per partij, de komende 2 weken en (beheer) gefactureerd en nog niet betaald." },
     { naam: "Project › Werk", sch: "p:taken", rol: "bm", wat: "Taken per fase (verantwoordelijken per fase wijzigen), Info (werfadres, bellen, mailen), Planning, Uren (beheer: marge)." },
     { naam: "Project › Ontwerp", sch: "p:ontwerp", rol: "bm", wat: "Ontwerptraject en budgetkompas, productietekeningen ter goedkeuring, Plannen (tekenmodule en Plan2CAD), Renders, Keuzes van de klant." },
-    { naam: "Project › Financieel", sch: "p:meetstaat", rol: "bm", wat: "Meetstaat (posten, prijsvragen, klantweergave met toets K) en Facturatie (voorschot, vorderingen per lot, meer- en minwerk, BROS of BIGr). Kostprijzen en marges enkel voor beheer." },
+    { naam: "Project › Financieel", sch: "p:meetstaat", rol: "bm", wat: "Meetstaat (posten, prijsvragen, klantweergave met toets K) en Facturatie (voorschot, vorderingen per lot, meer- en minwerk, BROS of BIGr). Bovenaan Facturatie (beheer): de urenstaten van de arbeiders — per afgewerkte taak de uren × 70 € naast de meetstaatprijs, te vorderen als meerwerk in regie. Kostprijzen en marges enkel voor beheer." },
     { naam: "Project › Werf", sch: "p:werf", rol: "bm", wat: "Werfbezoeken, werfpunten (ook doorgeven aan een aannemer), werfverslagen, Oplevering (PV en opleverpunten), Naservice, Vragen." },
     { naam: "Project › Dossier", sch: "p:dossier", rol: "bm", wat: "Vergaderingen (opname en verslag), Notities, contacten en portaaltoegang, overeenkomsten, woningdossier, Drive-map en gedeelde documenten." },
     { naam: "Vragen en klachten", sch: "voorstellen", rol: "bm", wat: "De wachtrij met vragen en klachten uit de portalen en de assistent: bevestigen als taak, aanpassen, weigeren of doorgeven aan een aannemer." },

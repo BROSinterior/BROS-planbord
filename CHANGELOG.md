@@ -2,6 +2,17 @@
 
 De nieuwste versie staat bovenaan. (Vanaf 1.48 houdt `version.json` enkel de laatste versie bij; het Planbord vraagt dat bestand elke 5 minuten op.)
 
+## 2.1.0 — 2026-12-31 (databasescript 089, nieuwe Code.gs, pushen) — urenstaat per taak van een arbeider (regie)
+
+- **Taak aan posten koppelen**: in het taakformulier "Posten in de meetstaat" (met zoeken) — tabel `taak_posten`.
+- **Urenstaat**: zodra een taak van een arbeider klaar is en al zijn uren goedgekeurd zijn, staat ze klaar voor beheer in **Vandaag › Te behandelen**, in de **Stand van zaken** van het project en bovenaan **Financieel › Facturatie** (paneel "Urenstaten van de arbeiders").
+  - Per dag de werkuren en de rijtijd (rijtijd zonder taak wordt over de taken van die dag op dat project verdeeld naar rato van de uren), de kastickets van die werf in die periode (aan kostprijs, btw eraf, aan te vinken).
+  - × de uurprijs: **70 € excl. btw** (instellingen `regie`), naast de klantprijs van de gekoppelde posten, met het verschil.
+- **Vorderen als meerwerk in regie**: maakt meerwerkposten (werkuren, rijtijd, materiaal) in het lot dat je kiest — dus ook bij de juiste vennootschap (BROS of BIGr) — en opent het gewone voorstel voor de klant met enkel die posten aangevinkt; zonder aannemer te kiezen. Na akkoord komt het op de volgende vordering, zoals elk meerwerk.
+- Of **Afgehandeld zonder vorderen** (bv. vergeleken met de meetstaat), met een notitie. Elke beslissing bewaart een bevroren kopie (`urenstaten`, enkel beheer); opnieuw openen kan. **Afdrukken / pdf** kan altijd.
+- Script 089 zet ook de leesregel voor de nachtelijke back-up op de nieuwe tabellen van 086–089 (`backup_rechten()`).
+- Test: `tests/t210.py`.
+
 ## 2.0.0 — 2026-12-30 (databasescript 088, nieuwe Code.gs, pushen) — overzichtelijker: vijf vaste plekken
 
 - **Vijf vaste plekken** in de hoofdbalk en op de gsm: **Vandaag · Projecten · Planning · Financieel · Mensen**, elk met een rij tabbladen. Het menu Meer verdwijnt. Alle bestaande schermen blijven, enkel op een vaste plek:

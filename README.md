@@ -16,6 +16,7 @@ Statische webapp (geen build-stap) op een Supabase-database.
 | `productie.js` | 1.84: productietekeningen ter goedkeuring aan de klant (Ontwerp › Productie, script 073) |
 | `modules.js` | laadt de tekenmodule (+ Plan2CAD), Renders en de Excel-modules pas wanneer je ze opent (1.72) |
 | `navigatie.js` | gsm-balk, projectgroepen, inklapbare uitleg (1.71); het menu Meer is sinds 2.0 vervangen door hubs.js |
+| `regie.js` | urenstaat per taak van een arbeider: posten koppelen, uren × 70 € naast de meetstaat, vorderen als meerwerk in regie (2.1, script 089) |
 | `hubs.js` | vijf vaste plekken (Vandaag, Projecten, Planning, Financieel, Mensen), projectcockpit Stand van zaken, wie is aan zet, gebruiksmeting, functiekaart, dagmail aan/uit (2.0, script 088) |
 | `mijnwerk.js` | hoofdtabblad Mijn werk (1.73) |
 | `naservice.js`, `naservice-weergave.js` | naservice: tabblad en overzicht in het Planbord; gedeelde weergave (lijn, stappen, historiek) voor Planbord en portalen (1.77) |
@@ -233,6 +234,16 @@ Activeren: Supabase → SQL Editor → `sql/052_marges_raming.sql` → Run (na 0
 - **Kastickets**: tabel `kastickets` met de foto in de privé opslag `kastickets/<arbeider>/…jpg`. Na goedkeuring (`kasticket_beoordeel`, enkel beheer) mailt het Drive-script de foto naar `YUKI_INBOX` (standaard bros@yukiworks.be). Dat gebeurt meteen (actie `kasticketmail`) en elk uur als vangnet. Privé betaalde tickets vink je af met `kasticket_terugbetaald`.
 - **Tabblad Info** (Planbord, aannemersportaal via de view `aan_klantinfo`, werkportaal): werfadres met Google Maps en route, bellen (`tel:`) en mailen (`mailto:`).
 - Activeren: `sql/071` uitvoeren (controle `3|8|1|71`), het nieuwe `drive/Code.gs` online zetten (nieuwe implementatie) en pushen. Voeg in Supabase → Authentication → URL Configuration → Redirect URLs ook `https://brosinterior.github.io/BROS-planbord/arbeider/` toe.
+
+## Urenstaat per taak van een arbeider — regie (script 089 + regie.js, v2.1)
+
+- `taak_posten` (taak ↔ `meetstaat_posten`, team): in het taakformulier via `rgVelden` / `rgNaBewaar`.
+- `rgData(taak)`: werkuren (`werk_uren`, soort werk, niet teruggestuurd) per dag en per arbeider; rijtijd van die dag op dat project naar rato van de uren op de taak (rijtijd mét `taak_id` telt volledig); kastickets van dezelfde arbeider(s), hetzelfde project, tussen de eerste en laatste werkdag; `msBedrag` = klantprijs (`rowSigned`) van de gekoppelde posten en hun meer-/minwerk.
+- Klaar om te bekijken (`rgTeBekijken`, enkel beheer): taak `done`, geen uren meer `ingediend`, nog geen rij in `urenstaten`. Verschijnt in Te behandelen (wacht.js, `wjFacturen`), in de cockpit (`cpOpen`) en in `rgPaneel` (Facturatie).
+- `urenstaten` (enkel beheer, uniek per taak): `gevorderd` (met `ms_post_ids` van de aangemaakte meerwerkposten, groep "Regie", marge 0) of `afgehandeld`; `detail` = dagen, aangevinkte tickets, rijtijd aan/uit.
+- Vorderen: `msInsert` (status meerwerk) en daarna `gkForm(pid, "meerwerk", ids)` — de derde parameter vinkt enkel die posten aan en laat de aannemerskeuze weg (eigen arbeiders).
+- Uurprijs en btw op tickets: instellingen `regie` = `{"uurprijs": 70, "btw_tickets": 21}`.
+- Activeren: `sql/089` uitvoeren (controle `2|70|89`), het nieuwe `drive/Code.gs` (back-uplijst) online zetten en pushen.
 
 ## Vijf vaste plekken, projectcockpit, gebruiksmeting en dagmail (script 088 + hubs.js + drive/Code.gs, v2.0)
 

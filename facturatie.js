@@ -23,21 +23,21 @@ function gkAanKort(g) {   // 1.76: wie voert het uit en is het ontvangen?
   const rijen = gkAanOf(g.id);
   return `<small style="display:block">${ids.map(id => { const a = rijen.find(x => x.contact_id === id); const n = esc(S.contacten[id]?.naam || "?"); return a && a.gezien_op ? `<span style="color:var(--ok)">${n} ✓ ontvangen</span>` : g.status === "akkoord" ? `<span style="color:var(--warn)">${n} · ${a && a.gemeld_op ? "gemeld" : "nog te melden"}</span>` : `<span class="muted">${n}</span>`; }).join(" · ")}</small>`;
 }
-function gkForm(pid, soortVoorkeur) {
+function gkForm(pid, soortVoorkeur, alleen) {   // 2.1: alleen = enkel deze posten aangevinkt (meerwerk in regie, regie.js)
   const p = S.projecten[pid]; const rows = msRows(pid).filter(gkKandidaat);
   const vastM = msProjVast(pid);   // 1.65: na een goedgekeurde offerte enkel nog meerwerkvoorstellen
   const off = vastM ? [] : rows.filter(r => r.status === "offerte"), mw = rows.filter(isMw);
   if (vastM && !mw.length) { toast("De meetstaat is goedgekeurd door de klant: er zijn geen meer- of minwerkposten om voor te leggen. Gebruik ± op een post of voeg een post toe (die wordt meerwerk).", 8000); return; }
   const soort = soortVoorkeur && (soortVoorkeur === "meerwerk" ? mw.length : off.length) ? soortVoorkeur : (off.length ? "offerte" : "meerwerk");
   const klanten = contactsOf(pid).filter(x => ["bouwheer", "contactpersoon"].includes(x.rol) && x.c.user_id);
-  const lijst = (rs) => rs.map(r => `<label class="chk"><input type="checkbox" name="post" value="${r.id}" checked> <span>${esc(r.code)} ${esc(r.omschrijving)}${r.locatie ? ` <small class="muted">· ${esc(r.locatie)}</small>` : ""}<small class="muted" style="display:block">${nl(r.hoeveelheid, 2)} ${esc(r.eenheid)} × ${eur2(msVerkoopEP(r))} = <b>${eur2(rowSigned(r))}</b>${isMw(r) ? ` · ${MS_STATUS[r.status]}` : ""}</small></span></label>`).join("");
+  const lijst = (rs) => rs.map(r => `<label class="chk"><input type="checkbox" name="post" value="${r.id}" ${!alleen || alleen.includes(r.id) ? "checked" : ""}> <span>${esc(r.code)} ${esc(r.omschrijving)}${r.locatie ? ` <small class="muted">· ${esc(r.locatie)}</small>` : ""}<small class="muted" style="display:block">${nl(r.hoeveelheid, 2)} ${esc(r.eenheid)} × ${eur2(msVerkoopEP(r))} = <b>${eur2(rowSigned(r))}</b>${isMw(r) ? ` · ${MS_STATUS[r.status]}` : ""}</small></span></label>`).join("");
   openModal("Ter goedkeuring voorleggen — " + p.klant, `<div class="form-grid">
     <div class="field"><label for="gk_soort">Wat leg je voor?</label><select id="gk_soort" name="soort">${off.length ? `<option value="offerte" ${soort === "offerte" ? "selected" : ""}>Offerte (${off.length} posten in status Offerte)</option>` : ""}${mw.length ? `<option value="meerwerk" ${soort === "meerwerk" ? "selected" : ""}>Meerwerkvoorstel (${mw.length} meer-/minwerkposten)</option>` : ""}</select></div>
-    <div class="field"><label for="gk_titel">Titel (ziet de klant)</label><input id="gk_titel" name="titel" value="${esc(soort === "meerwerk" ? "Meerwerk " + fmtLong(todayIso) : "Offerte " + (p.naam && p.naam !== p.klant ? p.naam : p.klant))}"></div>
+    <div class="field"><label for="gk_titel">Titel (ziet de klant)</label><input id="gk_titel" name="titel" value="${esc(soort === "meerwerk" ? (alleen ? "Meerwerk in regie " : "Meerwerk ") + fmtLong(todayIso) : "Offerte " + (p.naam && p.naam !== p.klant ? p.naam : p.klant))}"></div>
     <div class="field"><label for="gk_tot">Reageren vóór</label><input id="gk_tot" name="geldig_tot" type="date" value="${addDays(todayIso, 14)}"><small class="muted">Na deze datum kan de klant niet meer goedkeuren; leeg = geen deadline.</small></div>
     <div class="field span2"><label for="gk_toel">Toelichting voor de klant (optioneel)</label><textarea id="gk_toel" name="toelichting" rows="2" placeholder="bv. Zoals besproken op de werf van 12/09: extra stopcontacten in de keuken."></textarea></div>
     <div class="field span2"><label>Posten in dit voorstel</label><div class="fase-list" id="gk_list" style="max-height:320px;overflow:auto">${lijst(soort === "meerwerk" ? mw : off)}</div></div>
-    ${mwKlaar() ? gkAanBlok(pid, [], soort === "meerwerk") : ""}
+    ${mwKlaar() && !alleen ? gkAanBlok(pid, [], soort === "meerwerk") : alleen ? `<div class="field span2"><p class="muted" style="font-size:12px;margin:0">Meerwerk in regie: uitgevoerd door onze eigen arbeiders, er hoeft geen aannemer gekozen te worden.</p></div>` : ""}
     <div class="field span2"><p class="muted" style="font-size:12px;margin:0">Het Planbord bewaart een bevroren kopie van deze posten met hoeveelheden en klantprijzen; latere wijzigingen in de meetstaat veranderen het voorstel niet. ${klanten.length ? `De klant (${klanten.map(x => esc(x.c.naam)).join(", ")}) krijgt een mail en ziet het voorstel in het portaal.` : `<span style="color:var(--warn)">Let op: niemand van dit project heeft nog portaal-toegang — geef die eerst via Dossier › Contacten, anders kan de klant niet reageren.</span>`}</p></div>
   </div>`, {
     saveLabel: "Voorleggen", wide: true,
@@ -48,7 +48,7 @@ function gkForm(pid, soortVoorkeur) {
       const row = { project_id: pid, soort: d.soort, titel: d.titel.trim(), toelichting: (d.toelichting || "").trim(), status: "open", geldig_tot: d.geldig_tot || null, posten, totaal_excl: Math.round(excl * 100) / 100, btw: Math.round(btw * 100) / 100, totaal_incl: Math.round((excl + btw) * 100) / 100, voorgelegd_door: S.me.id };
       // 1.76: bij meer-/minwerk minstens één aannemer die het uitvoert (krijgt na de goedkeuring de bevestiging in pdf)
       let aan = null;
-      if (d.soort === "meerwerk" && mwKlaar()) {
+      if (d.soort === "meerwerk" && mwKlaar() && !alleen) {   // 2.1: regie door eigen arbeiders → geen aannemer
         const k = gkAanKeuze(); if (k.fout) { toast(k.fout, 6000); return false; }
         if (!k.ids.length && !k.nieuw) { toast("Kies minstens één aannemer die dit meer-/minderwerk uitvoert (of voeg er een toe)."); return false; }
         aan = await gkAanKoppel(pid, k); row.aannemers = aan;
